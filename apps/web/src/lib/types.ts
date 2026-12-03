@@ -394,3 +394,32 @@ export interface ResumenCostos {
   costoPorHa: number | null;
   costoPorTonelada: number | null;
 }
+
+export type TipoInsumo = "SEMILLA" | "FERTILIZANTE" | "AGROQUIMICO" | "COMBUSTIBLE";
+
+export const TIPO_INSUMO_LABEL: Record<TipoInsumo, string> = {
+  SEMILLA: "Semilla",
+  FERTILIZANTE: "Fertilizante",
+  AGROQUIMICO: "Agroquímico",
+  COMBUSTIBLE: "Combustible",
+};
+
+export interface Insumo {
+  id: string;
+  nombre: string;
+  tipo: TipoInsumo;
+  unidad: string;
+  activo: boolean;
+  precioVigente: number | null;
+  precioVigenteDesde: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PrecioInsumo {
+  id: string;
+  insumoId: string;
+  precio: number;
+  vigenteDesde: string;
+  createdAt: string;
+}

@@ -93,6 +93,74 @@ export interface ResultadoImpacto {
   escenarios?: EscenariosImpacto;
 }
 
+export type EstadoModeloIa = "experimental" | "activo" | "archivado";
+export type ConclusionCorte = "supera" | "no_concluyente" | "peor" | "sin_linea_base";
+
+export interface MetricaCorte {
+  campana: string;
+  entrenamiento: string[];
+  filasEntrenamiento: number;
+  filasPrueba: number;
+  filasImputadas: number;
+  maeModelo: number;
+  rmseModelo: number;
+  r2Modelo: number | null;
+  icMaeModelo: [number, number];
+  lineaBase: number | null;
+  maeLineaBase: number | null;
+  rmseLineaBase: number | null;
+  diferencia: number | null;
+  icDiferencia: [number, number] | null;
+  conclusion: ConclusionCorte;
+}
+
+export interface MetricaGlobal {
+  cortes: string[];
+  filas: number;
+  lotes: number;
+  maeModelo: number;
+  maeLineaBase: number;
+  rmseModelo: number;
+  rmseLineaBase: number;
+  r2Modelo: number | null;
+  diferencia: number;
+  icDiferencia: [number, number];
+  conclusion: Exclude<ConclusionCorte, "sin_linea_base">;
+}
+
+export interface ResultadoWalkForward {
+  variante: "A" | "B";
+  cortes: MetricaCorte[];
+  global: MetricaGlobal | null;
+}
+
+export interface MetricasModelo {
+  varianteA: ResultadoWalkForward;
+  varianteB: ResultadoWalkForward | null;
+  activacion: { estado: EstadoModeloIa; motivos: string[] };
+  parametros: {
+    arboles: number;
+    semillaModelo: number;
+    repeticionesBootstrap: number;
+    semillaBootstrap: number;
+  };
+}
+
+export interface ModeloIaVersion {
+  id: string;
+  cultivoId: string;
+  version: string;
+  fecha: string;
+  origenDatos: "demo_enmascarado" | "real";
+  campanasUsadas: string[];
+  hashDatos: string;
+  predictores: string[];
+  categoriasVariedad: string[];
+  medianaDiasSiembra: number | null;
+  metricas: MetricasModelo;
+  estado: EstadoModeloIa;
+}
+
 /** Ids de las parcelas de demostracion. Si no se puede saber, se asume que no hay. */
 export async function cargarIdsDemo(): Promise<Set<string>> {
   try {
