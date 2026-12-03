@@ -146,4 +146,39 @@ describe('NotificacionCorreoService (Nodemailer + Gmail SMTP)', () => {
     expect(mensajeLog).toContain('smtpStatus=535');
     expect(mensajeLog).not.toContain('mi-super-app-password');
   });
+
+  it('prioriza Gmail SMTP sobre Supabase en recuperacion para usar el enlace JWT propio', async () => {
+    sendMailMock.mockResolvedValue({ messageId: '<msg-3@gmail.com>' });
+    const fetchSpy = jest.fn();
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    try {
+      const servicio = crearServicio({
+        GMAIL_USER: 'agroanpg@gmail.com',
+        GMAIL_APP_PASSWORD: 'app-pass-test',
+        SUPABASE_URL: 'https://demo.supabase.co',
+        SUPABASE_ANON_KEY: 'anon-key-test',
+        FRONTEND_URL: 'https://agritrack-web-puce.vercel.app',
+      });
+
+      const resultado = await servicio.enviarRecuperacionPassword(
+        'usuario@ejemplo.com',
+        'jwt-propio-123',
+      );
+
+      expect(resultado).toEqual({ enviado: true, proveedor: 'gmail' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(sendMailMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'usuario@ejemplo.com',
+          html: expect.stringContaining(
+            'https://agritrack-web-puce.vercel.app/restablecer-password?token=jwt-propio-123',
+          ),
+        }),
+      );
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+  });
 });

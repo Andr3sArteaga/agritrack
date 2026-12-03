@@ -260,6 +260,29 @@ export class NotificacionCorreoService {
   ): Promise<ResultadoRecuperacionCorreo> {
     const frontendUrl = this.obtenerFrontendUrl();
     const redirectTo = `${frontendUrl}/restablecer-password`;
+    const fallbackUrl = `${redirectTo}?token=${encodeURIComponent(tokenFallback)}`;
+
+    const resultadoGmail = await this.enviarViaGmail({
+      to: email,
+      subject: 'Recuperación de contraseña - AgriTrack',
+      text: `Recibimos una solicitud para restablecer tu contraseña en AgriTrack.\n\nAbre el siguiente enlace (válido por 30 minutos): ${fallbackUrl}`,
+      html: `<div style="font-family:sans-serif;color:#17211D;line-height:1.5">
+              <h2 style="color:#004b36">Recuperación de contraseña</h2>
+              <p>Recibimos una solicitud para restablecer tu contraseña en AgriTrack.</p>
+              <p style="margin-top:20px">
+                <a href="${fallbackUrl}" style="display:inline-block;padding:12px 24px;border-radius:999px;background:#004b36;color:#ffffff;text-decoration:none;font-weight:bold">
+                  Restablecer contraseña
+                </a>
+              </p>
+              <p style="font-size:12px;color:#68736D">Si no solicitaste este cambio, puedes ignorar este mensaje.</p>
+            </div>`,
+      contexto: 'recuperacion',
+    });
+
+    if (resultadoGmail.enviado) {
+      return { enviado: true, proveedor: 'gmail' };
+    }
+
     const { url: supabaseUrl, anonKey, serviceRoleKey } =
       this.obtenerSupabaseConfig();
     const apiKeySupabase = anonKey || serviceRoleKey;
@@ -292,28 +315,6 @@ export class NotificacionCorreoService {
           `Error en Supabase recover: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-    }
-
-    const fallbackUrl = `${redirectTo}?token=${encodeURIComponent(tokenFallback)}`;
-    const resultadoGmail = await this.enviarViaGmail({
-      to: email,
-      subject: 'Recuperación de contraseña - AgriTrack',
-      text: `Recibimos una solicitud para restablecer tu contraseña en AgriTrack.\n\nAbre el siguiente enlace (válido por 30 minutos): ${fallbackUrl}`,
-      html: `<div style="font-family:sans-serif;color:#17211D;line-height:1.5">
-              <h2 style="color:#004b36">Recuperación de contraseña</h2>
-              <p>Recibimos una solicitud para restablecer tu contraseña en AgriTrack.</p>
-              <p style="margin-top:20px">
-                <a href="${fallbackUrl}" style="display:inline-block;padding:12px 24px;border-radius:999px;background:#004b36;color:#ffffff;text-decoration:none;font-weight:bold">
-                  Restablecer contraseña
-                </a>
-              </p>
-              <p style="font-size:12px;color:#68736D">Si no solicitaste este cambio, puedes ignorar este mensaje.</p>
-            </div>`,
-      contexto: 'recuperacion',
-    });
-
-    if (resultadoGmail.enviado) {
-      return { enviado: true, proveedor: 'gmail' };
     }
 
     // El enlace solo se muestra si el entorno se declara de desarrollo a proposito:
