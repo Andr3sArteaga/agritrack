@@ -11,6 +11,7 @@ jest.mock('@nestjs/common', () => {
     Logger: class {
       log(): void {}
       warn(): void {}
+      error(): void {}
     },
     BadRequestException: class extends HttpError {},
     ConflictException: class extends HttpError {},
@@ -56,7 +57,7 @@ function armar() {
       usuario.passwordHash = nuevoHash;
     },
   } as unknown as UsuarioRepository;
-  // Sin Supabase ni Resend: cae al enlace de respaldo.
+  // Sin Supabase ni Gmail: cae al enlace de respaldo.
   const correo = new NotificacionCorreoService({ get: () => undefined } as never);
   const servicio = new AuthService(repositorio, jwtFalso as never, correo);
   return { servicio };
