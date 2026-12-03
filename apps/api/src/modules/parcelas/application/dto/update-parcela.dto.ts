@@ -1,12 +1,49 @@
-import { ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsOptional, ValidateNested } from 'class-validator';
-import { CreateParcelaDto } from './create-parcela.dto';
+import {
+  IsBoolean,
+  IsLatitude,
+  IsLongitude,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  ValidateNested,
+} from 'class-validator';
 import { PoligonoDto } from './poligono.dto';
 
-export class UpdateParcelaDto extends PartialType(
-  OmitType(CreateParcelaDto, ['poligono'] as const),
-) {
+export class UpdateParcelaDto {
+  @ApiPropertyOptional({ example: 'Parcela El Ceibo' })
+  @IsOptional()
+  @IsString()
+  nombre?: string;
+
+  @ApiPropertyOptional({ example: 25.5 })
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  hectareas?: number;
+
+  @ApiPropertyOptional({ example: 'Km 12 carretera a Montero, Santa Cruz' })
+  @IsOptional()
+  @IsString()
+  ubicacionTexto?: string;
+
+  @ApiPropertyOptional({ example: -17.7833 })
+  @IsOptional()
+  @IsLatitude()
+  lat?: number;
+
+  @ApiPropertyOptional({ example: -63.1821 })
+  @IsOptional()
+  @IsLongitude()
+  lng?: number;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  disponibleParaPreventa?: boolean;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
