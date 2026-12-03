@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import type { Parcela as ParcelaModel } from '../../../generated/prisma/client';
+import { EstadoCampana } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { ParcelaEntity, PoligonoGeoJson } from '../domain/entities/parcela.entity';
 import {
@@ -27,6 +28,13 @@ export class ParcelaPrismaRepository implements ParcelaRepository {
   async findById(id: string): Promise<ParcelaEntity | null> {
     const parcela = await this.prisma.parcela.findUnique({ where: { id } });
     return parcela ? this.toEntity(parcela) : null;
+  }
+
+  async tieneCampanaEnCurso(parcelaId: string): Promise<boolean> {
+    const total = await this.prisma.campana.count({
+      where: { parcelaId, estado: EstadoCampana.EN_CURSO },
+    });
+    return total > 0;
   }
 
   async create(data: CrearParcelaData): Promise<ParcelaEntity> {

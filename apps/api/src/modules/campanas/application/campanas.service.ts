@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -19,6 +20,10 @@ import {
   CAMPANA_REPOSITORY,
   type CampanaRepository,
 } from '../domain/repositories/campana.repository';
+import {
+  encontrarCampanaSolapada,
+  errorRangoFechasCampana,
+} from '../domain/rules/validar-fechas-campana';
 import { CampanaResponseDto } from './dto/campana-response.dto';
 import { CreateCampanaDto } from './dto/create-campana.dto';
 import { UpdateCampanaDto } from './dto/update-campana.dto';
@@ -61,6 +66,14 @@ export class CampanasService {
     }
 
     const estado = dto.estado ?? EstadoCampana.PLANIFICADA;
+    const fechaInicio = new Date(dto.fechaInicio);
+    const fechaFin = dto.fechaFin ? new Date(dto.fechaFin) : null;
+    await this.validarFechasYSolapamiento(
+      dto.parcelaId,
+      fechaInicio,
+      fechaFin,
+      estado,
+    );
     if (estado === EstadoCampana.EN_CURSO) {
       await this.asegurarSinEnCursoActiva(dto.parcelaId);
     }
@@ -69,8 +82,8 @@ export class CampanasService {
       parcelaId: dto.parcelaId,
       cultivoId: dto.cultivoId,
       temporada: dto.temporada,
-      fechaInicio: new Date(dto.fechaInicio),
-      fechaFin: dto.fechaFin ? new Date(dto.fechaFin) : null,
+      fechaInicio,
+      fechaFin,
       estado,
     });
     return CampanaResponseDto.fromEntity(campana);
@@ -84,6 +97,21 @@ export class CampanasService {
     if (!actual) {
       throw new NotFoundException('Campana no encontrada');
     }
+
+    const fechaInicio = dto.fechaInicio
+      ? new Date(dto.fechaInicio)
+      : actual.fechaInicio;
+    const fechaFin =
+      dto.fechaFin === undefined ? actual.fechaFin : new Date(dto.fechaFin);
+    const estado = dto.estado ?? actual.estado;
+
+    await this.validarFechasYSolapamiento(
+      actual.parcelaId,
+      fechaInicio,
+      fechaFin,
+      estado,
+      id,
+    );
 
     if (dto.estado === EstadoCampana.EN_CURSO) {
       await this.asegurarSinEnCursoActiva(actual.parcelaId, id);
@@ -122,6 +150,31 @@ export class CampanasService {
       );
     }
     await this.campanaRepository.delete(id);
+  }
+
+  private async validarFechasYSolapamiento(
+    parcelaId: string,
+    fechaInicio: Date,
+    fechaFin: Date | null,
+    estado: EstadoCampana,
+    excludeId?: string,
+  ): Promise<void> {
+    const errorRango = errorRangoFechasCampana(fechaInicio, fechaFin);
+    if (errorRango) {
+      throw new BadRequestException(errorRango);
+    }
+
+    const campanasParcela = await this.campanaRepository.findAll(parcelaId);
+    const solapada = encontrarCampanaSolapada(
+      { fechaInicio, fechaFin, estado },
+      campanasParcela,
+      excludeId,
+    );
+    if (solapada) {
+      throw new ConflictException(
+        `Las fechas se solapan con la campaña "${solapada.temporada}" en esta parcela`,
+      );
+    }
   }
 
   private async asegurarSinEnCursoActiva(
