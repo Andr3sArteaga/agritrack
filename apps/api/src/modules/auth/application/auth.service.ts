@@ -165,7 +165,7 @@ export class AuthService {
 
   async solicitarRecuperacionPassword(dto: RecuperarPasswordDto): Promise<{
     mensaje: string;
-    proveedor?: 'supabase' | 'resend' | 'desarrollo';
+    proveedor?: 'supabase' | 'gmail' | 'desarrollo';
     resetUrlDesarrollo?: string;
   }> {
     const usuario = await this.usuarioRepository.findByEmail(dto.email);

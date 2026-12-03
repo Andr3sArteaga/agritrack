@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import nodemailer, { type Transporter } from 'nodemailer';
 import { esSesionDeRecuperacionSupabase } from '../domain/rules/tokens';
 
 export interface ResultadoCorreo {
@@ -9,7 +10,7 @@ export interface ResultadoCorreo {
 
 export interface ResultadoRecuperacionCorreo {
   enviado: boolean;
-  proveedor: 'supabase' | 'resend' | 'desarrollo';
+  proveedor: 'supabase' | 'gmail' | 'desarrollo';
   resetUrlDesarrollo?: string;
 }
 
@@ -18,9 +19,45 @@ export interface UsuarioSupabaseVerificado {
   supabaseUserId: string;
 }
 
+interface ConfigGmail {
+  user: string;
+  pass: string;
+  from: string;
+}
+
+interface ErrorSmtpDetalle {
+  code?: string;
+  responseCode?: number;
+  command?: string;
+  message: string;
+}
+
+function extraerDetalleErrorSmtp(error: unknown): ErrorSmtpDetalle {
+  if (error instanceof Error) {
+    const smtp = error as Error & {
+      code?: unknown;
+      responseCode?: unknown;
+      command?: unknown;
+    };
+    return {
+      code: typeof smtp.code === 'string' ? smtp.code : undefined,
+      responseCode:
+        typeof smtp.responseCode === 'number' ? smtp.responseCode : undefined,
+      command: typeof smtp.command === 'string' ? smtp.command : undefined,
+      message: smtp.message,
+    };
+  }
+  return { message: String(error) };
+}
+
 @Injectable()
 export class NotificacionCorreoService {
   private readonly logger = new Logger(NotificacionCorreoService.name);
+  private transporterCache: {
+    user: string;
+    pass: string;
+    transporter: Transporter;
+  } | null = null;
 
   constructor(private readonly config: ConfigService) {}
 
@@ -46,6 +83,84 @@ export class NotificacionCorreoService {
     const serviceRoleKey =
       this.config.get<string>('SUPABASE_SERVICE_ROLE_KEY')?.trim() || null;
     return { url, anonKey, serviceRoleKey };
+  }
+
+  private obtenerConfigGmail(): ConfigGmail | null {
+    const user = this.config.get<string>('GMAIL_USER')?.trim();
+    const pass = this.config.get<string>('GMAIL_APP_PASSWORD')?.trim();
+    if (!user || !pass) {
+      return null;
+    }
+
+    const nombreBruto = this.config.get<string>('MAIL_FROM_NAME')?.trim();
+    const nombreLimpio = nombreBruto?.replace(/"/g, '').trim() || 'AgriTrack';
+    return {
+      user,
+      pass,
+      from: `"${nombreLimpio}" <${user}>`,
+    };
+  }
+
+  private obtenerTransporter(user: string, pass: string): Transporter {
+    if (
+      this.transporterCache &&
+      this.transporterCache.user === user &&
+      this.transporterCache.pass === pass
+    ) {
+      return this.transporterCache.transporter;
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user, pass },
+    });
+    this.transporterCache = { user, pass, transporter };
+    return transporter;
+  }
+
+  private async enviarViaGmail(params: {
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+    contexto: string;
+  }): Promise<{ enviado: boolean; sinConfig: boolean }> {
+    const gmail = this.obtenerConfigGmail();
+    if (!gmail) {
+      return { enviado: false, sinConfig: true };
+    }
+
+    try {
+      const transporter = this.obtenerTransporter(gmail.user, gmail.pass);
+      const info = await transporter.sendMail({
+        from: gmail.from,
+        to: params.to,
+        subject: params.subject,
+        text: params.text,
+        html: params.html,
+      });
+      this.logger.log(
+        `[GMAIL SMTP:${params.contexto}] Correo enviado a ${params.to} (messageId=${info.messageId ?? 'n/a'})`,
+      );
+      return { enviado: true, sinConfig: false };
+    } catch (error) {
+      const detalle = extraerDetalleErrorSmtp(error);
+      const partes = [
+        detalle.code ? `code=${detalle.code}` : null,
+        detalle.responseCode !== undefined
+          ? `smtpStatus=${detalle.responseCode}`
+          : null,
+        detalle.command ? `command=${detalle.command}` : null,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      this.logger.error(
+        `[GMAIL SMTP:${params.contexto}] Falló el envío a ${params.to} (remitente=${gmail.user}${partes ? ` ${partes}` : ''}): ${detalle.message}`,
+      );
+      return { enviado: false, sinConfig: false };
+    }
   }
 
   private async asegurarUsuarioEnSupabase(
@@ -98,34 +213,12 @@ export class NotificacionCorreoService {
       );
     }
 
-    const resendApiKey = this.config.get<string>('RESEND_API_KEY')?.trim();
-    if (!resendApiKey) {
-      this.logger.log(`[APROBACION DE CUENTA] Para: ${email} | Mensaje: ${mensaje}`);
-      return {
-        enviado: false,
-        detalle:
-          'Usuario aprobado. Configura RESEND_API_KEY para enviar la notificación por correo automáticamente.',
-      };
-    }
-
-    const mailFrom =
-      this.config.get<string>('MAIL_FROM')?.trim() ||
-      'AgriTrack <onboarding@resend.dev>';
     const frontendUrl = this.obtenerFrontendUrl();
-
-    try {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: mailFrom,
-          to: [email],
-          subject: 'Cuenta aprobada en AgriTrack',
-          text: `Hola ${nombreCompleto},\n\n${mensaje}\n\nIngresar: ${frontendUrl}/login`,
-          html: `<div style="font-family:sans-serif;color:#17211D;line-height:1.5">
+    const resultado = await this.enviarViaGmail({
+      to: email,
+      subject: 'Cuenta aprobada en AgriTrack',
+      text: `Hola ${nombreCompleto},\n\n${mensaje}\n\nIngresar: ${frontendUrl}/login`,
+      html: `<div style="font-family:sans-serif;color:#17211D;line-height:1.5">
             <h2 style="color:#004b36">¡Bienvenido a AgriTrack!</h2>
             <p>Hola <strong>${nombreCompleto}</strong>,</p>
             <p>${mensaje}</p>
@@ -135,31 +228,30 @@ export class NotificacionCorreoService {
               </a>
             </p>
           </div>`,
-        }),
-      });
+      contexto: 'aprobacion',
+    });
 
-      if (!res.ok) {
-        const body = await res.text();
-        this.logger.warn(`Resend devolvió ${res.status} al notificar a ${email}: ${body}`);
-        return {
-          enviado: false,
-          detalle: 'La cuenta se aprobó, pero no se pudo enviar el correo vía Resend.',
-        };
-      }
-
-      return {
-        enviado: true,
-        detalle: `Correo de aprobación enviado a ${email}.`,
-      };
-    } catch (error) {
-      this.logger.warn(
-        `Error enviando correo de aprobación: ${error instanceof Error ? error.message : String(error)}`,
-      );
+    if (resultado.sinConfig) {
+      this.logger.log(`[APROBACION DE CUENTA] Para: ${email} | Mensaje: ${mensaje}`);
       return {
         enviado: false,
-        detalle: 'La cuenta se aprobó, pero ocurrió un error al contactar el servicio de correo.',
+        detalle:
+          'Usuario aprobado. Configura GMAIL_USER y GMAIL_APP_PASSWORD para enviar la notificación por correo automáticamente.',
       };
     }
+
+    if (!resultado.enviado) {
+      return {
+        enviado: false,
+        detalle:
+          'La cuenta se aprobó, pero no se pudo enviar el correo vía Gmail SMTP.',
+      };
+    }
+
+    return {
+      enviado: true,
+      detalle: `Correo de aprobación enviado a ${email}.`,
+    };
   }
 
   async enviarRecuperacionPassword(
@@ -203,24 +295,11 @@ export class NotificacionCorreoService {
     }
 
     const fallbackUrl = `${redirectTo}?token=${encodeURIComponent(tokenFallback)}`;
-    const resendApiKey = this.config.get<string>('RESEND_API_KEY')?.trim();
-    if (resendApiKey) {
-      const mailFrom =
-        this.config.get<string>('MAIL_FROM')?.trim() ||
-        'AgriTrack <onboarding@resend.dev>';
-      try {
-        const res = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${resendApiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: mailFrom,
-            to: [email],
-            subject: 'Recuperación de contraseña - AgriTrack',
-            text: `Recibimos una solicitud para restablecer tu contraseña en AgriTrack.\n\nAbre el siguiente enlace (válido por 30 minutos): ${fallbackUrl}`,
-            html: `<div style="font-family:sans-serif;color:#17211D;line-height:1.5">
+    const resultadoGmail = await this.enviarViaGmail({
+      to: email,
+      subject: 'Recuperación de contraseña - AgriTrack',
+      text: `Recibimos una solicitud para restablecer tu contraseña en AgriTrack.\n\nAbre el siguiente enlace (válido por 30 minutos): ${fallbackUrl}`,
+      html: `<div style="font-family:sans-serif;color:#17211D;line-height:1.5">
               <h2 style="color:#004b36">Recuperación de contraseña</h2>
               <p>Recibimos una solicitud para restablecer tu contraseña en AgriTrack.</p>
               <p style="margin-top:20px">
@@ -230,16 +309,11 @@ export class NotificacionCorreoService {
               </p>
               <p style="font-size:12px;color:#68736D">Si no solicitaste este cambio, puedes ignorar este mensaje.</p>
             </div>`,
-          }),
-        });
-        if (res.ok) {
-          return { enviado: true, proveedor: 'resend' };
-        }
-      } catch (error) {
-        this.logger.warn(
-          `Error enviando correo de recuperación por Resend: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+      contexto: 'recuperacion',
+    });
+
+    if (resultadoGmail.enviado) {
+      return { enviado: true, proveedor: 'gmail' };
     }
 
     // El enlace solo se muestra si el entorno se declara de desarrollo a proposito:
@@ -249,7 +323,7 @@ export class NotificacionCorreoService {
       this.logger.log(`[RECUPERACION DEV] Enlace para ${email}: ${fallbackUrl}`);
     } else {
       this.logger.warn(
-        `No se pudo enviar el correo de recuperación a ${email}: configura Supabase o RESEND_API_KEY.`,
+        `No se pudo enviar el correo de recuperación a ${email}: configura Supabase o GMAIL_USER / GMAIL_APP_PASSWORD.`,
       );
     }
     return {

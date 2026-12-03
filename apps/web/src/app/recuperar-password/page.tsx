@@ -10,7 +10,7 @@ import { CLASE_CAMPO } from "@/components/ui/field";
 
 interface RecuperarResponse {
   mensaje: string;
-  proveedor?: "supabase" | "resend" | "desarrollo";
+  proveedor?: "supabase" | "gmail" | "desarrollo";
   resetUrlDesarrollo?: string;
 }
 
