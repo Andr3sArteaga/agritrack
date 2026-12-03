@@ -1,19 +1,22 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api, apiErrorMessage } from "@/lib/api";
 import { AccionesModal, Modal } from "@/components/modal";
 import { CLASE_CAMPO, Field } from "@/components/ui/field";
+import { formatearBs } from "@/lib/format";
 import {
   CATEGORIA_GASTO_LABEL,
   ESTADO_GASTO_LABEL,
   type CategoriaGasto,
   type EstadoGasto,
   type Gasto,
+  type Insumo,
 } from "@/lib/types";
 
 const CATEGORIAS = Object.keys(CATEGORIA_GASTO_LABEL) as CategoriaGasto[];
 const ESTADOS = Object.keys(ESTADO_GASTO_LABEL) as EstadoGasto[];
+const hoy = (): string => new Date().toLocaleDateString("en-CA");
 
 export function GastoForm({
   campanaId,
@@ -33,11 +36,64 @@ export function GastoForm({
     gasto?.categoria ?? "OTROS",
   );
   const [descripcion, setDescripcion] = useState(gasto?.descripcion ?? "");
-  const [fecha, setFecha] = useState(gasto?.fecha.slice(0, 10) ?? "");
+  const [fecha, setFecha] = useState(gasto?.fecha.slice(0, 10) ?? hoy());
   const [monto, setMonto] = useState(gasto?.monto.toString() ?? "");
   const [estado, setEstado] = useState<EstadoGasto>(gasto?.estado ?? "PAGADO");
+  const [insumos, setInsumos] = useState<Insumo[]>([]);
+  const [insumoId, setInsumoId] = useState("");
+  const [cantidad, setCantidad] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    if (gasto) return;
+    let cancelado = false;
+    api
+      .get<Insumo[]>("/insumos", { params: { soloActivos: true } })
+      .then((res) => {
+        if (!cancelado) setInsumos(res.data);
+      })
+      .catch(() => {
+        if (!cancelado) setInsumos([]);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [gasto]);
+
+  const esCreacionInsumos = !gasto && categoria === "INSUMOS";
+  const usaCatalogo = esCreacionInsumos && insumoId !== "";
+  const insumoSeleccionado = usaCatalogo
+    ? insumos.find((item) => item.id === insumoId) ?? null
+    : null;
+  const cantidadNum = Number(cantidad);
+  const totalEstimado =
+    insumoSeleccionado &&
+    insumoSeleccionado.precioVigente !== null &&
+    cantidad.trim() !== "" &&
+    Number.isFinite(cantidadNum) &&
+    cantidadNum > 0
+      ? Math.round(cantidadNum * insumoSeleccionado.precioVigente * 100) / 100
+      : null;
+
+  function alCambiarCategoria(nuevaCategoria: CategoriaGasto) {
+    setCategoria(nuevaCategoria);
+    if (nuevaCategoria !== "INSUMOS") {
+      setInsumoId("");
+      setCantidad("");
+    }
+  }
+
+  function alCambiarInsumo(nuevoInsumoId: string) {
+    const anterior = insumos.find((i) => i.id === insumoId);
+    const elegido = insumos.find((i) => i.id === nuevoInsumoId);
+    setInsumoId(nuevoInsumoId);
+    if (elegido && (descripcion.trim() === "" || descripcion.trim() === anterior?.nombre)) {
+      setDescripcion(elegido.nombre);
+    } else if (!nuevoInsumoId && anterior && descripcion.trim() === anterior.nombre) {
+      setDescripcion("");
+    }
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -50,6 +106,16 @@ export function GastoForm({
           fecha,
           estado,
           ...(montoBloqueado ? {} : { categoria, monto: Number(monto) }),
+        });
+      } else if (usaCatalogo) {
+        await api.post("/gastos", {
+          campanaId,
+          categoria,
+          descripcion,
+          fecha,
+          estado,
+          insumoId,
+          cantidad: Number(cantidad),
         });
       } else {
         await api.post("/gastos", {
@@ -85,7 +151,7 @@ export function GastoForm({
                 {...props}
                 value={categoria}
                 disabled={montoBloqueado}
-                onChange={(e) => setCategoria(e.target.value as CategoriaGasto)}
+                onChange={(e) => alCambiarCategoria(e.target.value as CategoriaGasto)}
                 className={`${CLASE_CAMPO} disabled:bg-fondo`}
               >
                 {CATEGORIAS.map((c) => (
@@ -113,6 +179,30 @@ export function GastoForm({
             )}
           </Field>
         </div>
+
+        {esCreacionInsumos && (
+          <Field etiqueta="Insumo del catálogo" opcional>
+            {(props) => (
+              <select
+                {...props}
+                value={insumoId}
+                onChange={(e) => alCambiarInsumo(e.target.value)}
+                className={CLASE_CAMPO}
+              >
+                <option value="">Monto manual (sin catálogo)</option>
+                {insumos.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.nombre} ({item.unidad}) ·{" "}
+                    {item.precioVigente !== null
+                      ? `${formatearBs(item.precioVigente)}/${item.unidad}`
+                      : "Sin precio vigente"}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+
         <Field etiqueta="Descripción">
           {(props) => (
             <input
@@ -138,23 +228,62 @@ export function GastoForm({
               />
             )}
           </Field>
-          <Field etiqueta="Monto (Bs)">
-            {(props) => (
-              <input
-                {...props}
-                required
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0.01"
-                value={monto}
-                disabled={montoBloqueado}
-                onChange={(e) => setMonto(e.target.value)}
-                className={`${CLASE_CAMPO} disabled:bg-fondo`}
-              />
-            )}
-          </Field>
+          {usaCatalogo ? (
+            <Field etiqueta={`Cantidad (${insumoSeleccionado?.unidad ?? "unidad"})`}>
+              {(props) => (
+                <input
+                  {...props}
+                  required
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.0001"
+                  placeholder="Ej. 500"
+                  value={cantidad}
+                  onChange={(e) => setCantidad(e.target.value)}
+                  className={CLASE_CAMPO}
+                />
+              )}
+            </Field>
+          ) : (
+            <Field etiqueta="Monto (Bs)">
+              {(props) => (
+                <input
+                  {...props}
+                  required
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  value={monto}
+                  disabled={montoBloqueado}
+                  onChange={(e) => setMonto(e.target.value)}
+                  className={`${CLASE_CAMPO} disabled:bg-fondo`}
+                />
+              )}
+            </Field>
+          )}
         </div>
+
+        {usaCatalogo && (
+          <div className="rounded-control border border-marca/40 bg-marca-suave px-3.5 py-2.5 text-sm text-tinta">
+            {totalEstimado !== null ? (
+              <p className="font-semibold">
+                Total estimado (tarifa actual):{" "}
+                <span className="text-marca">{formatearBs(totalEstimado)}</span>
+              </p>
+            ) : (
+              <p className="font-medium">
+                {insumoSeleccionado?.precioVigente === null
+                  ? "Este insumo no tiene precio vigente hoy; si tiene tarifa histórica en la fecha elegida, la API la aplicará."
+                  : "Ingresa la cantidad para calcular el total estimado."}
+              </p>
+            )}
+            <p className="mt-0.5 text-xs text-tinta-suave">
+              Al guardar, la API aplica el precio unitario vigente a la fecha del gasto.
+            </p>
+          </div>
+        )}
 
         {error && (
           <p role="alert" className="text-sm font-medium text-critico-borde">
