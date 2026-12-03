@@ -51,6 +51,7 @@ export interface ActualizarFotoParcelaData {
 export interface ParcelaRepository {
   findAll(): Promise<ParcelaEntity[]>;
   findById(id: string): Promise<ParcelaEntity | null>;
+  tieneCampanaEnCurso(parcelaId: string): Promise<boolean>;
   create(data: CrearParcelaData): Promise<ParcelaEntity>;
   update(id: string, data: ActualizarParcelaData): Promise<ParcelaEntity>;
   listarFotos(parcelaId: string): Promise<FotoParcelaItem[]>;

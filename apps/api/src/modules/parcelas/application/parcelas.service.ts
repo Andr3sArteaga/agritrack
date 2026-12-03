@@ -1,12 +1,19 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
-import { PoligonoGeoJson } from '../domain/entities/parcela.entity';
+import { ParcelaEntity, PoligonoGeoJson } from '../domain/entities/parcela.entity';
 import {
   PARCELA_REPOSITORY,
   type ParcelaRepository,
 } from '../domain/repositories/parcela.repository';
 import { validarNuevaFotoParcela } from '../domain/rules/validar-foto-parcela';
+import { existeNombreParcelaDuplicado } from '../domain/rules/validar-parcela';
 import { CreateFotoParcelaDto, FotoParcelaResponseDto, UpdateFotoParcelaDto } from './dto/foto-parcela.dto';
 import { CreateParcelaDto } from './dto/create-parcela.dto';
 import { ParcelaResponseDto } from './dto/parcela-response.dto';
@@ -36,17 +43,33 @@ export class ParcelasService {
   }
 
   async create(dto: CreateParcelaDto): Promise<ParcelaResponseDto> {
+    const nombre = dto.nombre.trim();
+    const existentes = await this.parcelaRepository.findAll();
+    if (existeNombreParcelaDuplicado(nombre, existentes)) {
+      throw new ConflictException('Ya existe una parcela activa con ese nombre');
+    }
+
     let hectareas = dto.hectareas;
     let advertencia: string | undefined;
 
     if (dto.poligono) {
       const feature = this.construirYValidarPoligono(dto.poligono);
       hectareas = this.calcularHectareas(feature);
-      advertencia = await this.detectarSuperposicion(feature);
+      if (hectareas <= 0) {
+        throw new BadRequestException(
+          'El área del polígono debe ser mayor a 0 hectáreas',
+        );
+      }
+      advertencia = await this.detectarSuperposicion(
+        feature,
+        undefined,
+        existentes,
+      );
     }
 
     const parcela = await this.parcelaRepository.create({
       ...dto,
+      nombre,
       hectareas,
       poligono: (dto.poligono as PoligonoGeoJson | undefined) ?? null,
     });
@@ -57,7 +80,39 @@ export class ParcelasService {
   }
 
   async update(id: string, dto: UpdateParcelaDto): Promise<ParcelaResponseDto> {
-    await this.findById(id);
+    const actual = await this.findById(id);
+
+    const seraActiva = dto.activa ?? actual.activa;
+    const seraPreventa =
+      dto.disponibleParaPreventa ?? actual.disponibleParaPreventa;
+    const nombreFinal =
+      dto.nombre !== undefined ? dto.nombre.trim() : actual.nombre;
+
+    if (dto.activa === false) {
+      if (await this.parcelaRepository.tieneCampanaEnCurso(id)) {
+        throw new ConflictException(
+          'No se puede desactivar una parcela que tiene una campaña en curso',
+        );
+      }
+    }
+
+    if (!seraActiva && seraPreventa) {
+      throw new BadRequestException(
+        'No se puede habilitar para preventa una parcela inactiva',
+      );
+    }
+
+    const necesitaRevisarNombre =
+      seraActiva && (dto.nombre !== undefined || !actual.activa);
+    let existentes: ParcelaEntity[] | undefined;
+    if (necesitaRevisarNombre) {
+      existentes = await this.parcelaRepository.findAll();
+      if (existeNombreParcelaDuplicado(nombreFinal, existentes, id)) {
+        throw new ConflictException(
+          'Ya existe una parcela activa con ese nombre',
+        );
+      }
+    }
 
     let hectareas = dto.hectareas;
     let advertencia: string | undefined;
@@ -65,11 +120,17 @@ export class ParcelasService {
     if (dto.poligono) {
       const feature = this.construirYValidarPoligono(dto.poligono);
       hectareas = this.calcularHectareas(feature);
-      advertencia = await this.detectarSuperposicion(feature, id);
+      if (hectareas <= 0) {
+        throw new BadRequestException(
+          'El área del polígono debe ser mayor a 0 hectáreas',
+        );
+      }
+      advertencia = await this.detectarSuperposicion(feature, id, existentes);
     }
 
     const parcela = await this.parcelaRepository.update(id, {
       ...dto,
+      ...(dto.nombre !== undefined ? { nombre: nombreFinal } : {}),
       hectareas,
       poligono: dto.poligono as PoligonoGeoJson | null | undefined,
     });
@@ -81,6 +142,11 @@ export class ParcelasService {
 
   async desactivar(id: string): Promise<ParcelaResponseDto> {
     await this.findById(id);
+    if (await this.parcelaRepository.tieneCampanaEnCurso(id)) {
+      throw new ConflictException(
+        'No se puede desactivar una parcela que tiene una campaña en curso',
+      );
+    }
     const parcela = await this.parcelaRepository.update(id, {
       activa: false,
       disponibleParaPreventa: false,
@@ -195,8 +261,10 @@ export class ParcelasService {
   private async detectarSuperposicion(
     feature: Feature<Polygon>,
     excludeId?: string,
+    parcelasPrecargadas?: ParcelaEntity[],
   ): Promise<string | undefined> {
-    const parcelas = await this.parcelaRepository.findAll();
+    const parcelas =
+      parcelasPrecargadas ?? (await this.parcelaRepository.findAll());
 
     for (const otra of parcelas) {
       if (!otra.activa || !otra.poligono || otra.id === excludeId) continue;
