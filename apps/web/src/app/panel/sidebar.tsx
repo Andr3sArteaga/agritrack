@@ -4,11 +4,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BrainCircuit,
   Contact,
   FileBarChart,
   LayoutDashboard,
   LogOut,
   MapPinned,
+  Package,
   UserCheck,
   UserRound,
   Wallet,
@@ -50,11 +52,25 @@ const NAV_ITEMS: NavItem[] = [
     roles: ["JEFE", "CONTABILIDAD"],
   },
   {
+    href: "/panel/insumos",
+    label: "Insumos",
+    ayuda: "Catálogo de insumos agrícolas e historial de precios",
+    icono: Package,
+    roles: ["JEFE", "CONTABILIDAD"],
+  },
+  {
     href: "/panel/reportes",
     label: "Reportes",
     ayuda: "Histórico de campañas y rendimientos",
     icono: FileBarChart,
     roles: ["JEFE", "CONTABILIDAD"],
+  },
+  {
+    href: "/panel/modelos",
+    label: "Modelos IA",
+    ayuda: "Versiones, métricas walk-forward y entrenamiento Random Forest",
+    icono: BrainCircuit,
+    roles: ["JEFE"],
   },
   {
     href: "/panel/contactos",

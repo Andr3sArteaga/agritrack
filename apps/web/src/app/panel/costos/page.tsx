@@ -7,6 +7,7 @@ import {
   Ban,
   CircleCheck,
   Clock,
+  Package,
   Pencil,
   PiggyBank,
   Plus,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { BadgeEstadoGasto } from "@/components/badge";
 import { EncabezadoPagina } from "@/components/encabezado-pagina";
+import { LinkButton } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 import { api, apiErrorMessage } from "@/lib/api";
 import { cargarIdsDemo } from "@/lib/prediccion";
@@ -160,11 +162,16 @@ export default function CostosPage() {
 
   return (
     <div className="space-y-6">
-      <EncabezadoPagina
-        icono={Wallet}
-        titulo="Costos"
-        descripcion="Gastos y presupuesto por campaña. Montos en bolivianos (Bs)."
-      />
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <EncabezadoPagina
+          icono={Wallet}
+          titulo="Costos"
+          descripcion="Gastos y presupuesto por campaña. Montos en bolivianos (Bs)."
+        />
+        <LinkButton href="/panel/insumos" variante="secundario" icono={Package}>
+          Catálogo de insumos
+        </LinkButton>
+      </div>
 
       <div>
         <label htmlFor="costos-campana" className="block text-sm font-medium text-tinta-suave">
