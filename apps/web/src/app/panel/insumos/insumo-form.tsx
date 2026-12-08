@@ -3,7 +3,9 @@
 import { useState, type FormEvent } from "react";
 import { AccionesModal, Modal } from "@/components/modal";
 import { CLASE_CAMPO, Field } from "@/components/ui/field";
+import { InputMonto } from "@/components/ui/input-monto";
 import { api, apiErrorMessage } from "@/lib/api";
+import { parsearMonto } from "@/lib/format";
 import { TIPO_INSUMO_LABEL, type Insumo, type TipoInsumo } from "@/lib/types";
 
 const TIPOS_INSUMO = Object.keys(TIPO_INSUMO_LABEL) as TipoInsumo[];
@@ -30,6 +32,14 @@ export function InsumoForm({
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    let precioValido: number | null = null;
+    if (!insumo) {
+      precioValido = parsearMonto(precioInicial);
+      if (precioValido === null || precioValido <= 0) {
+        setError("Ingresa un precio unitario válido mayor a 0.");
+        return;
+      }
+    }
     setGuardando(true);
     try {
       if (insumo) {
@@ -44,7 +54,7 @@ export function InsumoForm({
           nombre: nombre.trim(),
           tipo,
           unidad: unidad.trim(),
-          precioInicial: Number(precioInicial),
+          precioInicial: Math.round((precioValido ?? 0) * 100) / 100,
           vigenteDesde: vigenteDesde || undefined,
         });
       }
@@ -127,17 +137,12 @@ export function InsumoForm({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field etiqueta="Precio unitario inicial (Bs)">
               {(props) => (
-                <input
+                <InputMonto
                   {...props}
                   required
-                  type="number"
-                  inputMode="decimal"
-                  min="0.0001"
-                  step="0.01"
-                  placeholder="Ej. 9.50"
+                  placeholder="Ej. 20,00"
                   value={precioInicial}
-                  onChange={(e) => setPrecioInicial(e.target.value)}
-                  className={CLASE_CAMPO}
+                  onValueChange={setPrecioInicial}
                 />
               )}
             </Field>

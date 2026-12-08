@@ -4,7 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, apiErrorMessage } from "@/lib/api";
 import { AccionesModal, Modal } from "@/components/modal";
 import { CLASE_CAMPO, Field } from "@/components/ui/field";
-import { formatearBs } from "@/lib/format";
+import { InputMonto } from "@/components/ui/input-monto";
+import { formatearBs, formatearMontoInput, parsearMonto } from "@/lib/format";
 import {
   CATEGORIA_GASTO_LABEL,
   ESTADO_GASTO_LABEL,
@@ -37,7 +38,7 @@ export function GastoForm({
   );
   const [descripcion, setDescripcion] = useState(gasto?.descripcion ?? "");
   const [fecha, setFecha] = useState(gasto?.fecha.slice(0, 10) ?? hoy());
-  const [monto, setMonto] = useState(gasto?.monto.toString() ?? "");
+  const [monto, setMonto] = useState(gasto ? formatearMontoInput(gasto.monto) : "");
   const [estado, setEstado] = useState<EstadoGasto>(gasto?.estado ?? "PAGADO");
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [insumoId, setInsumoId] = useState("");
@@ -66,12 +67,11 @@ export function GastoForm({
   const insumoSeleccionado = usaCatalogo
     ? insumos.find((item) => item.id === insumoId) ?? null
     : null;
-  const cantidadNum = Number(cantidad);
+  const cantidadNum = parsearMonto(cantidad);
   const totalEstimado =
     insumoSeleccionado &&
     insumoSeleccionado.precioVigente !== null &&
-    cantidad.trim() !== "" &&
-    Number.isFinite(cantidadNum) &&
+    cantidadNum !== null &&
     cantidadNum > 0
       ? Math.round(cantidadNum * insumoSeleccionado.precioVigente * 100) / 100
       : null;
@@ -98,6 +98,19 @@ export function GastoForm({
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    let montoNum: number | null = null;
+    if (usaCatalogo) {
+      if (cantidadNum === null || cantidadNum <= 0) {
+        setError("Ingresa una cantidad válida mayor a 0.");
+        return;
+      }
+    } else if (!montoBloqueado) {
+      montoNum = parsearMonto(monto);
+      if (montoNum === null || montoNum <= 0) {
+        setError("Ingresa un monto válido mayor a 0.");
+        return;
+      }
+    }
     setGuardando(true);
     try {
       if (gasto) {
@@ -105,7 +118,9 @@ export function GastoForm({
           descripcion,
           fecha,
           estado,
-          ...(montoBloqueado ? {} : { categoria, monto: Number(monto) }),
+          ...(montoBloqueado
+            ? {}
+            : { categoria, monto: Math.round((montoNum ?? 0) * 100) / 100 }),
         });
       } else if (usaCatalogo) {
         await api.post("/gastos", {
@@ -115,7 +130,7 @@ export function GastoForm({
           fecha,
           estado,
           insumoId,
-          cantidad: Number(cantidad),
+          cantidad: cantidadNum ?? 0,
         });
       } else {
         await api.post("/gastos", {
@@ -124,7 +139,7 @@ export function GastoForm({
           descripcion,
           fecha,
           estado,
-          monto: Number(monto),
+          monto: Math.round((montoNum ?? 0) * 100) / 100,
         });
       }
       onSaved();
@@ -234,13 +249,16 @@ export function GastoForm({
                 <input
                   {...props}
                   required
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  step="0.01"
-                  min="0.0001"
+                  autoComplete="off"
                   placeholder="Ej. 500"
                   value={cantidad}
-                  onChange={(e) => setCantidad(e.target.value)}
+                  onChange={(e) => {
+                    if (/^[0-9.,\s]*$/.test(e.target.value)) {
+                      setCantidad(e.target.value);
+                    }
+                  }}
                   className={CLASE_CAMPO}
                 />
               )}
@@ -248,16 +266,13 @@ export function GastoForm({
           ) : (
             <Field etiqueta="Monto (Bs)">
               {(props) => (
-                <input
+                <InputMonto
                   {...props}
                   required
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0.01"
+                  placeholder="Ej. 250,00"
                   value={monto}
                   disabled={montoBloqueado}
-                  onChange={(e) => setMonto(e.target.value)}
+                  onValueChange={setMonto}
                   className={`${CLASE_CAMPO} disabled:bg-fondo`}
                 />
               )}

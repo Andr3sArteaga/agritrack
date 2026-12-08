@@ -4,6 +4,8 @@ import { useState, type FormEvent } from "react";
 import { api, apiErrorMessage } from "@/lib/api";
 import { AccionesModal, Modal } from "@/components/modal";
 import { CLASE_CAMPO, Field } from "@/components/ui/field";
+import { InputMonto } from "@/components/ui/input-monto";
+import { formatearMontoInput, parsearMonto } from "@/lib/format";
 import type { Presupuesto } from "@/lib/types";
 
 export function PresupuestoForm({
@@ -18,7 +20,7 @@ export function PresupuestoForm({
   onSaved: () => void;
 }) {
   const [montoTotal, setMontoTotal] = useState(
-    presupuesto?.montoTotal.toString() ?? "",
+    presupuesto ? formatearMontoInput(presupuesto.montoTotal) : "",
   );
   const [notas, setNotas] = useState(presupuesto?.notas ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -27,10 +29,15 @@ export function PresupuestoForm({
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    const total = parsearMonto(montoTotal);
+    if (total === null || total <= 0) {
+      setError("Ingresa un presupuesto válido mayor a 0.");
+      return;
+    }
     setGuardando(true);
     try {
       await api.put(`/presupuestos/campana/${campanaId}`, {
-        montoTotal: Number(montoTotal),
+        montoTotal: Math.round(total * 100) / 100,
         notas: notas.trim() || undefined,
       });
       onSaved();
@@ -49,16 +56,12 @@ export function PresupuestoForm({
       <form onSubmit={onSubmit} className="space-y-4">
         <Field etiqueta="Presupuesto total (Bs)">
           {(props) => (
-            <input
+            <InputMonto
               {...props}
               required
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
+              placeholder="Ej. 20.000,00"
               value={montoTotal}
-              onChange={(e) => setMontoTotal(e.target.value)}
-              className={CLASE_CAMPO}
+              onValueChange={setMontoTotal}
             />
           )}
         </Field>
