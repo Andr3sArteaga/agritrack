@@ -4,7 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BrainCircuit,
   Contact,
   FileBarChart,
   LayoutDashboard,
@@ -64,13 +63,6 @@ const NAV_ITEMS: NavItem[] = [
     ayuda: "Histórico de campañas y rendimientos",
     icono: FileBarChart,
     roles: ["JEFE", "CONTABILIDAD"],
-  },
-  {
-    href: "/panel/modelos",
-    label: "Modelos IA",
-    ayuda: "Versiones, métricas walk-forward y entrenamiento Random Forest",
-    icono: BrainCircuit,
-    roles: ["JEFE"],
   },
   {
     href: "/panel/contactos",
