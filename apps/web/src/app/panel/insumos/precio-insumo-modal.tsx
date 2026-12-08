@@ -6,8 +6,9 @@ import { Advertencia } from "@/components/estado/advertencia";
 import { Modal } from "@/components/modal";
 import { Button } from "@/components/ui/button";
 import { CLASE_CAMPO, Field } from "@/components/ui/field";
+import { InputMonto } from "@/components/ui/input-monto";
 import { api, apiErrorMessage } from "@/lib/api";
-import { formatearBs, formatearFecha } from "@/lib/format";
+import { formatearBs, formatearFecha, parsearMonto } from "@/lib/format";
 import type { Insumo, PrecioInsumo } from "@/lib/types";
 
 const hoy = (): string => new Date().toLocaleDateString("en-CA");
@@ -56,10 +57,15 @@ export function PrecioInsumoModal({
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    const valorPrecio = parsearMonto(precio);
+    if (valorPrecio === null || valorPrecio <= 0) {
+      setError("Ingresa un precio válido mayor a 0.");
+      return;
+    }
     setGuardando(true);
     try {
       await api.post(`/insumos/${insumo.id}/precios`, {
-        precio: Number(precio),
+        precio: Math.round(valorPrecio * 100) / 100,
         vigenteDesde: vigenteDesde || undefined,
       });
       setPrecio("");
@@ -90,17 +96,12 @@ export function PrecioInsumoModal({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field etiqueta={`Precio por ${insumo.unidad} (Bs)`}>
               {(props) => (
-                <input
+                <InputMonto
                   {...props}
                   required
-                  type="number"
-                  inputMode="decimal"
-                  min="0.0001"
-                  step="0.01"
-                  placeholder="Ej. 10.50"
+                  placeholder="Ej. 20,00"
                   value={precio}
-                  onChange={(e) => setPrecio(e.target.value)}
-                  className={CLASE_CAMPO}
+                  onValueChange={setPrecio}
                 />
               )}
             </Field>
@@ -119,7 +120,7 @@ export function PrecioInsumoModal({
           </div>
 
           <div className="flex justify-end">
-            <Button type="submit" icono={Plus} disabled={guardando || !precio}>
+            <Button type="submit" icono={Plus} disabled={guardando || !precio.trim()}>
               {guardando ? "Guardando..." : "Agregar precio"}
             </Button>
           </div>
