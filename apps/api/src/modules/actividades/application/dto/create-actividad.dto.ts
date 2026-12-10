@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  MaxLength,
   ValidateIf,
 } from 'class-validator';
 import { TipoActividad } from '../../../../generated/prisma/enums';
@@ -28,12 +29,17 @@ export class CreateActividadDto {
   fecha: string;
 
   @ApiProperty({ example: 'Siembra de soya en surcos a 45cm' })
+  @Transform(recortarTexto)
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
   descripcion: string;
 
   @ApiPropertyOptional({ example: 'Semilla certificada' })
   @IsOptional()
+  @Transform(recortarTexto)
   @IsString()
+  @MaxLength(150)
   insumo?: string;
 
   @ApiPropertyOptional({ example: 80 })
@@ -44,7 +50,9 @@ export class CreateActividadDto {
 
   @ApiPropertyOptional({ example: 'kg/ha' })
   @IsOptional()
+  @Transform(recortarTexto)
   @IsString()
+  @MaxLength(100)
   unidad?: string;
 
   @ApiPropertyOptional({ default: false })
@@ -54,7 +62,9 @@ export class CreateActividadDto {
 
   @ApiPropertyOptional({ example: 'Sembradora John Deere 1990' })
   @IsOptional()
+  @Transform(recortarTexto)
   @IsString()
+  @MaxLength(150)
   maquinariaUtilizada?: string;
 
   @ApiPropertyOptional({
@@ -88,5 +98,6 @@ export class CreateActividadDto {
   )
   @IsString()
   @IsNotEmpty()
+  @MaxLength(500)
   motivoCorreccion?: string;
 }

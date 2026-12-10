@@ -83,6 +83,23 @@ describe('Actividades DTOs (AUD-015)', () => {
         'motivoCorreccion solo espacios en correccion',
         { ...baseSiembra, correccionDeId: 'act_1', motivoCorreccion: '   ' },
       ],
+      ['descripcion vacia', { ...baseSiembra, descripcion: '' }],
+      ['descripcion solo espacios', { ...baseSiembra, descripcion: '   ' }],
+      ['descripcion > 500', { ...baseSiembra, descripcion: 'a'.repeat(501) }],
+      ['insumo > 150', { ...baseSiembra, insumo: 'a'.repeat(151) }],
+      ['unidad > 100', { ...baseSiembra, unidad: 'a'.repeat(101) }],
+      [
+        'maquinariaUtilizada > 150',
+        { ...baseSiembra, maquinariaUtilizada: 'a'.repeat(151) },
+      ],
+      [
+        'motivoCorreccion > 500',
+        {
+          ...baseSiembra,
+          correccionDeId: 'act_1',
+          motivoCorreccion: 'a'.repeat(501),
+        },
+      ],
     ])('rechaza con 400: %s', async (_caso, entrada) => {
       expect(
         (await validar(CreateActividadDto, entrada)).length,

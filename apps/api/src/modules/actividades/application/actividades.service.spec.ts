@@ -1,10 +1,16 @@
 // @nestjs/* v12 es ESM-only y Jest corre en CJS (Node < 24.9): se mockean solo
 // los decoradores/excepciones; la logica del servicio corre intacta.
-jest.mock('@nestjs/common', () => ({
-  Injectable: () => () => undefined,
-  Inject: () => () => undefined,
-  NotFoundException: class NotFoundException extends Error {},
-}));
+jest.mock('@nestjs/common', () => {
+  class HttpError extends Error {}
+  return {
+    Injectable: () => () => undefined,
+    Inject: () => () => undefined,
+    Optional: () => () => undefined,
+    BadRequestException: class extends HttpError {},
+    ConflictException: class extends HttpError {},
+    NotFoundException: class extends HttpError {},
+  };
+});
 jest.mock('@nestjs/swagger', () => ({
   ApiProperty: () => () => undefined,
   ApiPropertyOptional: () => () => undefined,
@@ -13,6 +19,7 @@ jest.mock('@nestjs/swagger', () => ({
 import { EstadoCampana } from '../../../generated/prisma/enums';
 import type { CampanaEntity } from '../../campanas/domain/entities/campana.entity';
 import type { CampanaRepository } from '../../campanas/domain/repositories/campana.repository';
+import type { ParcelaRepository } from '../../parcelas/domain/repositories/parcela.repository';
 import type { ActividadEntity } from '../domain/entities/actividad.entity';
 import type {
   ActividadRepository,
@@ -28,7 +35,10 @@ import { ActividadesService } from './actividades.service';
 const CAMPANA = { id: 'camp_1' } as CampanaEntity;
 const RESPONSABLE_ID = 'user_1';
 
-function crearServicio(existentes: ActividadEntity[]) {
+function crearServicio(
+  existentes: ActividadEntity[],
+  opciones: { existeCosecha?: boolean; parcelaActiva?: boolean } = {},
+) {
   const crearConIntegridad = jest.fn(
     (data: CrearActividadData): Promise<ActividadEntity> => {
       const anterior = existentes[existentes.length - 1];
@@ -44,6 +54,9 @@ function crearServicio(existentes: ActividadEntity[]) {
     findById: jest.fn((id: string) =>
       Promise.resolve(existentes.find((a) => a.id === id) ?? null),
     ),
+    existeCosechaVigente: jest
+      .fn()
+      .mockResolvedValue(opciones.existeCosecha ?? false),
     crearConIntegridad,
   };
   const actualizarCampana = jest.fn();
@@ -51,9 +64,17 @@ function crearServicio(existentes: ActividadEntity[]) {
     findById: jest.fn().mockResolvedValue(CAMPANA),
     update: actualizarCampana,
   } as unknown as CampanaRepository;
+  const parcelas =
+    opciones.parcelaActiva === undefined
+      ? undefined
+      : ({
+          findById: jest
+            .fn()
+            .mockResolvedValue({ id: 'p1', activa: opciones.parcelaActiva }),
+        } as unknown as ParcelaRepository);
 
   return {
-    servicio: new ActividadesService(actividades, campanas),
+    servicio: new ActividadesService(actividades, campanas, parcelas),
     actividades,
     actualizarCampana,
   };
@@ -109,6 +130,7 @@ describe('ActividadesService.crear — correcciones', () => {
 
     expect(Object.keys(actividades).sort()).toEqual([
       'crearConIntegridad',
+      'existeCosechaVigente',
       'findAll',
       'findById',
       'findPorParcela',
@@ -141,5 +163,107 @@ describe('ActividadesService.crear — correcciones', () => {
     expect(actualizarCampana).toHaveBeenCalledWith('camp_1', {
       estado: EstadoCampana.COSECHADA,
     });
+  });
+
+  it('rechaza corrección de otra campaña o cambiando el tipo (AUD-001 / D5)', async () => {
+    const original = construirCadena(1, {
+      1: { campanaId: 'camp_1', tipo: 'SIEMBRA' },
+    });
+    const { servicio, actividades } = crearServicio(original);
+
+    await expect(
+      servicio.crear(
+        {
+          campanaId: 'camp_2',
+          tipo: 'SIEMBRA',
+          fecha: '2026-03-10',
+          descripcion: 'Otra campana',
+          correccionDeId: 'act_1',
+          motivoCorreccion: 'Error',
+        },
+        RESPONSABLE_ID,
+      ),
+    ).rejects.toThrow('misma campaña');
+
+    await expect(
+      servicio.crear(dtoCorreccion('act_1'), RESPONSABLE_ID),
+    ).rejects.toThrow('mismo tipo');
+    expect(actividades.crearConIntegridad).not.toHaveBeenCalled();
+  });
+
+  it('rechaza corregir una actividad que ya fue corregida (AUD-002)', async () => {
+    const [original] = construirCadena(1, {
+      1: { tipo: 'COSECHA', rendimientoTnHa: 3.1 },
+    });
+    const noVigente = Object.assign(original, { vigente: false });
+    const { servicio, actividades } = crearServicio([noVigente]);
+
+    await expect(
+      servicio.crear(dtoCorreccion('act_1'), RESPONSABLE_ID),
+    ).rejects.toThrow('ya fue corregida');
+    expect(actividades.crearConIntegridad).not.toHaveBeenCalled();
+  });
+
+  it('rechaza segunda COSECHA no-corrección cuando ya existe una vigente (AUD-016)', async () => {
+    const { servicio, actividades } = crearServicio(construirCadena(1), {
+      existeCosecha: true,
+    });
+
+    await expect(
+      servicio.crear(
+        {
+          campanaId: 'camp_1',
+          tipo: 'COSECHA',
+          fecha: '2026-03-11',
+          descripcion: 'Segunda cosecha',
+          rendimientoTnHa: 3.5,
+        },
+        RESPONSABLE_ID,
+      ),
+    ).rejects.toThrow('ya tiene una cosecha registrada');
+    expect(actividades.crearConIntegridad).not.toHaveBeenCalled();
+  });
+
+  it('rechaza motivoCorreccion si no hay correccionDeId (AUD-034)', async () => {
+    const { servicio, actividades } = crearServicio(construirCadena(1));
+
+    await expect(
+      servicio.crear(
+        {
+          campanaId: 'camp_1',
+          tipo: 'SIEMBRA',
+          fecha: '2026-03-10',
+          descripcion: 'Siembra normal',
+          motivoCorreccion: 'No soy correccion',
+        },
+        RESPONSABLE_ID,
+      ),
+    ).rejects.toThrow('motivo de corrección solo aplica');
+    expect(actividades.crearConIntegridad).not.toHaveBeenCalled();
+  });
+
+  it('en parcela desactivada bloquea labor nueva pero permite correcciones (AUD-013 / D7)', async () => {
+    const original = construirCadena(1, {
+      1: { tipo: 'COSECHA', rendimientoTnHa: 3.1 },
+    });
+    const { servicio, actividades } = crearServicio(original, {
+      parcelaActiva: false,
+    });
+
+    await expect(
+      servicio.crear(
+        {
+          campanaId: 'camp_1',
+          tipo: 'SIEMBRA',
+          fecha: '2026-03-10',
+          descripcion: 'Labor nueva',
+        },
+        RESPONSABLE_ID,
+      ),
+    ).rejects.toThrow('parcela desactivada');
+    expect(actividades.crearConIntegridad).not.toHaveBeenCalled();
+
+    await servicio.crear(dtoCorreccion('act_1'), RESPONSABLE_ID);
+    expect(actividades.crearConIntegridad).toHaveBeenCalledTimes(1);
   });
 });
