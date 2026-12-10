@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import type { Actividad as ActividadModel } from '../../../generated/prisma/client';
+import { TipoActividad } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import {
   calcularHashSha256,
@@ -54,6 +55,17 @@ export class ActividadPrismaRepository implements ActividadRepository {
     return actividades.map((actividad) => this.toEntity(actividad));
   }
 
+  async existeCosechaVigente(campanaId: string): Promise<boolean> {
+    const total = await this.prisma.actividad.count({
+      where: {
+        campanaId,
+        tipo: TipoActividad.COSECHA,
+        correcciones: { none: {} },
+      },
+    });
+    return total > 0;
+  }
+
   async crearConIntegridad(
     data: CrearActividadData,
   ): Promise<ActividadEntity> {
@@ -61,6 +73,19 @@ export class ActividadPrismaRepository implements ActividadRepository {
       // Serializa las inserciones para que dos actividades concurrentes
       // nunca calculen el hash a partir del mismo hashAnterior.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_KEY_CADENA_ACTIVIDADES})`;
+
+      // Verifica bifurcación bajo el lock para evitar carreras antes del índice único.
+      if (data.correccionDeId) {
+        const yaCorregida = await tx.actividad.findFirst({
+          where: { correccionDeId: data.correccionDeId },
+          select: { id: true },
+        });
+        if (yaCorregida) {
+          throw new ConflictException(
+            'Esa actividad ya fue corregida; corrige la versión vigente.',
+          );
+        }
+      }
 
       // La secuencia se calcula como MAX(secuencia)+1 bajo el lock (no con
       // nextval): una secuencia de Postgres no se revierte con el rollback y

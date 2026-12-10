@@ -79,6 +79,31 @@ describe('InsumosService', () => {
       });
     });
 
+    it('sin vigenteDesde crea el insumo con inicio de hoy en La Paz', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-09T15:00:00.000Z'));
+      try {
+        const { servicio, repo } = crearServicio();
+
+        await servicio.create({
+          nombre: 'Urea',
+          tipo: TipoInsumo.FERTILIZANTE,
+          unidad: 'kg',
+          precioInicial: 4.5,
+        });
+
+        expect(repo.create).toHaveBeenCalledWith({
+          nombre: 'Urea',
+          tipo: TipoInsumo.FERTILIZANTE,
+          unidad: 'kg',
+          precioInicial: 4.5,
+          vigenteDesde: new Date('2026-12-09T00:00:00.000Z'),
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('rechaza un nombre repetido', async () => {
       const { servicio, repo } = crearServicio();
       repo.findByNombre.mockResolvedValue(unInsumo('Urea'));
@@ -143,17 +168,52 @@ describe('InsumosService', () => {
       expect(precio.precio).toBe(10);
     });
 
-    it('sin vigenteDesde el precio rige desde ahora', async () => {
-      const { servicio, repo } = crearServicio();
+    it('sin vigenteDesde el precio rige desde el inicio del dia actual en La Paz', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-09T18:30:00.000Z'));
+      try {
+        const { servicio, repo } = crearServicio();
 
-      await servicio.agregarPrecio('ins_1', { precio: 10 });
+        await servicio.agregarPrecio('ins_1', { precio: 10 });
 
-      const [, , desde] = repo.agregarPrecio.mock.calls[0] as [
-        string,
-        number,
-        Date,
-      ];
-      expect(Math.abs(desde.getTime() - Date.now())).toBeLessThan(5000);
+        const [, , desde] = repo.agregarPrecio.mock.calls[0] as [
+          string,
+          number,
+          Date,
+        ];
+        expect(desde).toEqual(new Date('2026-12-09T00:00:00.000Z'));
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('entre 20:00 y 23:59 hora Bolivia (cuando UTC ya es manana) usa la fecha local de La Paz', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-10T02:00:00.000Z')); // 22:00 del 9 dic en La Paz
+      try {
+        const { servicio, repo } = crearServicio();
+
+        await servicio.create({
+          nombre: 'Glifosato',
+          tipo: TipoInsumo.AGROQUIMICO,
+          unidad: 'L',
+          precioInicial: 35,
+        });
+        await servicio.agregarPrecio('ins_1', { precio: 12 });
+
+        expect(repo.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            vigenteDesde: new Date('2026-12-09T00:00:00.000Z'),
+          }),
+        );
+        expect(repo.agregarPrecio).toHaveBeenCalledWith(
+          'ins_1',
+          12,
+          new Date('2026-12-09T00:00:00.000Z'),
+        );
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('404 al agregar o listar precios de un insumo inexistente', async () => {

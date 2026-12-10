@@ -9,12 +9,13 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Rol, TipoContacto } from '../../../generated/prisma/enums';
+import { Rol } from '../../../generated/prisma/enums';
 import { Roles } from '../../auth/presentation/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/presentation/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/presentation/guards/roles.guard';
 import { ContactoResponseDto } from '../application/dto/contacto-response.dto';
 import { CreateContactoDto } from '../application/dto/create-contacto.dto';
+import { ListarContactosQueryDto } from '../application/dto/listar-contactos-query.dto';
 import { UpdateContactoDto } from '../application/dto/update-contacto.dto';
 import { ContactosService } from '../application/contactos.service';
 
@@ -27,10 +28,9 @@ export class ContactosController {
 
   @Get()
   findAll(
-    @Query('tipo') tipo?: TipoContacto,
-    @Query('search') search?: string,
+    @Query() query: ListarContactosQueryDto,
   ): Promise<ContactoResponseDto[]> {
-    return this.contactosService.findAll(tipo, search);
+    return this.contactosService.findAll(query.tipo, query.search);
   }
 
   @Get(':id')

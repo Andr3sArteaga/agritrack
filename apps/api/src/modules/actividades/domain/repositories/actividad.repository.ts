@@ -24,5 +24,6 @@ export interface ActividadRepository {
   findById(id: string): Promise<ActividadEntity | null>;
   findTodasOrdenadas(): Promise<ActividadEntity[]>;
   findPorParcela(parcelaId: string): Promise<ActividadEntity[]>;
+  existeCosechaVigente(campanaId: string): Promise<boolean>;
   crearConIntegridad(data: CrearActividadData): Promise<ActividadEntity>;
 }

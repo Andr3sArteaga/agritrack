@@ -252,7 +252,7 @@ Cada tarea trae: **qué hay**, **qué falta**, **dónde tocar**, **pasos** y **c
 
 **T3.1 Datos reales:** depende de T1.1 (y T1.4 para el historial). Sin eso, el modelo solo funciona con los datos iniciales.
 
-**T3.2 Entrenamiento automático al cerrar campaña (RF-34).** `EntrenamientoService.entrenarAlCerrarCampana(cultivoId)` ya existe y nadie lo llama. Llamarlo desde el cierre (T1.3), sin que un fallo del entrenamiento impida cerrar.
+**T3.2 Entrenamiento automático al cerrar campaña (RF-34).** `EntrenamientoService.entrenarAlCerrarCampana(cultivoId)` **sí se llama** actualmente desde `CampanasService.update` al pasar a `COSECHADA` (registrando errores con `Logger.warn` para que un fallo del entrenamiento no impida cerrar). Cuando exista `CERRADA` (T1.3), alinear el disparo al cierre definitivo.
 
 **T3.3 Pantalla de modelos para JEFE.** Lista de versiones con estado, campañas usadas y métricas por corte (ya las devuelve `GET /prediccion/modelos`), y botón "Entrenar ahora". Nueva ruta `/panel/prediccion` o sección dentro de reportes.
 

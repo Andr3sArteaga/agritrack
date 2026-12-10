@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsEnum, IsOptional, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsEmail,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { TipoContacto } from '../../../../generated/prisma/enums';
+import { recortarTexto } from '../../../../shared/validacion/transformaciones';
 
 export class CreateContactoDto {
   @ApiProperty({ enum: TipoContacto })
@@ -8,7 +17,10 @@ export class CreateContactoDto {
   tipo: TipoContacto;
 
   @ApiProperty({ example: 'Juan Perez' })
+  @Transform(recortarTexto)
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
   nombre: string;
 
   @ApiPropertyOptional({ example: 'Transportes del Oriente' })

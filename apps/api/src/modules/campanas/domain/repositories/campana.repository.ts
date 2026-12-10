@@ -19,6 +19,13 @@ export interface ActualizarCampanaData {
   estado?: EstadoCampana;
 }
 
+export interface DependenciasCampana {
+  actividades: number;
+  gastos: number;
+  presupuestos: number;
+  registrosCosecha: number;
+}
+
 export interface CampanaRepository {
   findAll(parcelaId?: string): Promise<CampanaEntity[]>;
   findById(id: string): Promise<CampanaEntity | null>;
@@ -31,4 +38,5 @@ export interface CampanaRepository {
   update(id: string, data: ActualizarCampanaData): Promise<CampanaEntity>;
   delete(id: string): Promise<void>;
   countActividades(id: string): Promise<number>;
+  contarDependencias(id: string): Promise<DependenciasCampana>;
 }

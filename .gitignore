@@ -10,3 +10,6 @@ coverage/
 
 # TypeScript
 *.tsbuildinfo
+docs/guia-visual/mascotas/
+docs/GUIA_ESTUDIO_SISTEMA_AGRITRACK.md
+docs/guia-arquitectura-agritrack.html

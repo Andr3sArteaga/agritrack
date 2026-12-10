@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { inicioHoyLaPazUtc } from '../../../shared/fechas';
 import {
   INSUMO_REPOSITORY,
   type InsumoRepository,
@@ -38,7 +39,9 @@ export class InsumosService {
       tipo: dto.tipo,
       unidad: dto.unidad,
       precioInicial: dto.precioInicial,
-      vigenteDesde: dto.vigenteDesde ? new Date(dto.vigenteDesde) : new Date(),
+      vigenteDesde: dto.vigenteDesde
+        ? new Date(dto.vigenteDesde)
+        : inicioHoyLaPazUtc(),
     });
     return InsumoResponseDto.fromEntity(insumo);
   }
@@ -66,7 +69,7 @@ export class InsumosService {
     const precio = await this.insumoRepository.agregarPrecio(
       id,
       dto.precio,
-      dto.vigenteDesde ? new Date(dto.vigenteDesde) : new Date(),
+      dto.vigenteDesde ? new Date(dto.vigenteDesde) : inicioHoyLaPazUtc(),
     );
     return PrecioInsumoResponseDto.fromEntity(precio);
   }

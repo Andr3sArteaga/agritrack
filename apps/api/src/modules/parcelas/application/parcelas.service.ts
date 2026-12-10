@@ -13,7 +13,10 @@ import {
   type ParcelaRepository,
 } from '../domain/repositories/parcela.repository';
 import { validarNuevaFotoParcela } from '../domain/rules/validar-foto-parcela';
-import { existeNombreParcelaDuplicado } from '../domain/rules/validar-parcela';
+import {
+  existeNombreParcelaDuplicado,
+  validarCoordenadasPoligono,
+} from '../domain/rules/validar-parcela';
 import { CreateFotoParcelaDto, FotoParcelaResponseDto, UpdateFotoParcelaDto } from './dto/foto-parcela.dto';
 import { CreateParcelaDto } from './dto/create-parcela.dto';
 import { ParcelaResponseDto } from './dto/parcela-response.dto';
@@ -55,7 +58,7 @@ export class ParcelasService {
     if (dto.poligono) {
       const feature = this.construirYValidarPoligono(dto.poligono);
       hectareas = this.calcularHectareas(feature);
-      if (hectareas <= 0) {
+      if (!Number.isFinite(hectareas) || hectareas <= 0) {
         throw new BadRequestException(
           'El área del polígono debe ser mayor a 0 hectáreas',
         );
@@ -120,7 +123,7 @@ export class ParcelasService {
     if (dto.poligono) {
       const feature = this.construirYValidarPoligono(dto.poligono);
       hectareas = this.calcularHectareas(feature);
-      if (hectareas <= 0) {
+      if (!Number.isFinite(hectareas) || hectareas <= 0) {
         throw new BadRequestException(
           'El área del polígono debe ser mayor a 0 hectáreas',
         );
@@ -223,39 +226,32 @@ export class ParcelasService {
       );
     }
 
-    const anillo = poligono.coordinates[0];
-    if (!Array.isArray(anillo) || anillo.length < 4) {
-      throw new BadRequestException(
-        'El poligono debe tener al menos 3 vertices',
-      );
-    }
-
-    const primero = anillo[0];
-    const ultimo = anillo[anillo.length - 1];
-    if (primero[0] !== ultimo[0] || primero[1] !== ultimo[1]) {
-      throw new BadRequestException(
-        'El poligono debe estar cerrado (el primer y el ultimo vertice deben coincidir)',
-      );
+    const errorAnillo = validarCoordenadasPoligono(poligono.coordinates[0]);
+    if (errorAnillo) {
+      throw new BadRequestException(errorAnillo);
     }
 
     let feature: Feature<Polygon>;
     try {
       feature = turf.polygon(poligono.coordinates);
+      if (turf.kinks(feature).features.length > 0) {
+        throw new BadRequestException('El poligono no puede autointersectarse');
+      }
     } catch (error) {
-      const mensaje = error instanceof Error ? error.message : 'poligono invalido';
-      throw new BadRequestException(`Poligono invalido: ${mensaje}`);
-    }
-
-    if (turf.kinks(feature).features.length > 0) {
-      throw new BadRequestException('El poligono no puede autointersectarse');
+      if (error instanceof BadRequestException) throw error;
+      throw new BadRequestException('Polígono inválido');
     }
 
     return feature;
   }
 
   private calcularHectareas(feature: Feature<Polygon>): number {
-    const areaM2 = turf.area(feature);
-    return Math.round((areaM2 / 10000) * 100) / 100;
+    try {
+      const areaM2 = turf.area(feature);
+      return Math.round((areaM2 / 10000) * 100) / 100;
+    } catch {
+      throw new BadRequestException('Polígono inválido');
+    }
   }
 
   private async detectarSuperposicion(
@@ -269,18 +265,19 @@ export class ParcelasService {
     for (const otra of parcelas) {
       if (!otra.activa || !otra.poligono || otra.id === excludeId) continue;
 
-      let otraFeature: Feature<Polygon>;
       try {
-        otraFeature = turf.polygon(otra.poligono.coordinates);
+        const otraFeature = turf.polygon(otra.poligono.coordinates);
+        const interseccion = turf.intersect(
+          turf.featureCollection([feature, otraFeature]),
+        );
+        if (
+          interseccion &&
+          turf.area(interseccion) > AREA_SUPERPOSICION_MINIMA_M2
+        ) {
+          return `El poligono se superpone con la parcela "${otra.nombre}"`;
+        }
       } catch {
         continue;
-      }
-
-      const interseccion = turf.intersect(
-        turf.featureCollection([feature, otraFeature]),
-      );
-      if (interseccion && turf.area(interseccion) > AREA_SUPERPOSICION_MINIMA_M2) {
-        return `El poligono se superpone con la parcela "${otra.nombre}"`;
       }
     }
 

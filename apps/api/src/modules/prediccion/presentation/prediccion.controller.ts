@@ -14,6 +14,7 @@ import {
   CultivoQueryDto,
   EstimacionQueryDto,
   ModelosQueryDto,
+  PredecirQueryDto,
 } from '../application/dto/consultas-prediccion.dto';
 import { EstimacionResponseDto } from '../application/dto/estimacion-response.dto';
 import {
@@ -39,11 +40,11 @@ export class PrediccionController {
 
   // Endpoint original: no cambia (lo usan el panel y la parte publica).
   @Get()
-  predecir(
-    @Query('parcelaId') parcelaId: string,
-    @Query('cultivoId') cultivoId: string,
-  ): Promise<PrediccionResultado> {
-    return this.prediccionService.predecir(parcelaId, cultivoId);
+  predecir(@Query() consulta: PredecirQueryDto): Promise<PrediccionResultado> {
+    return this.prediccionService.predecir(
+      consulta.parcelaId,
+      consulta.cultivoId,
+    );
   }
 
   @Get('estimacion')

@@ -7,6 +7,7 @@ import {
   ActualizarCampanaData,
   CampanaRepository,
   CrearCampanaData,
+  DependenciasCampana,
 } from '../domain/repositories/campana.repository';
 
 @Injectable()
@@ -69,6 +70,17 @@ export class CampanaPrismaRepository implements CampanaRepository {
 
   async countActividades(id: string): Promise<number> {
     return this.prisma.actividad.count({ where: { campanaId: id } });
+  }
+
+  async contarDependencias(id: string): Promise<DependenciasCampana> {
+    const [actividades, gastos, presupuestos, registrosCosecha] =
+      await Promise.all([
+        this.prisma.actividad.count({ where: { campanaId: id } }),
+        this.prisma.gasto.count({ where: { campanaId: id } }),
+        this.prisma.presupuesto.count({ where: { campanaId: id } }),
+        this.prisma.registroCosecha.count({ where: { campanaId: id } }),
+      ]);
+    return { actividades, gastos, presupuestos, registrosCosecha };
   }
 
   private toEntity(campana: CampanaModel): CampanaEntity {

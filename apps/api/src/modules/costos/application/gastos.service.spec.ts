@@ -34,8 +34,14 @@ import { PrecioInsumoEntity } from '../domain/entities/precio-insumo.entity';
 import type { GastoRepository } from '../domain/repositories/gasto.repository';
 import type { InsumoRepository } from '../domain/repositories/insumo.repository';
 import { campanaPermiteGastos } from '../domain/rules/campana-permite-gastos';
+import {
+  hoyLaPaz,
+  inicioDiaSiguienteUtc,
+  inicioHoyLaPazUtc,
+} from '../../../shared/fechas';
 import type { CreateGastoDto } from './dto/create-gasto.dto';
 import { GastosService } from './gastos.service';
+import { InsumosService } from './insumos.service';
 
 const permiteGastos = jest.mocked(campanaPermiteGastos);
 
@@ -444,6 +450,202 @@ describe('GastosService', () => {
 
       expect(gastos.findByCampana).toHaveBeenNthCalledWith(1, 'camp_1', false);
       expect(gastos.findByCampana).toHaveBeenNthCalledWith(2, 'camp_1', true);
+    });
+  });
+
+  describe('precio vigente el mismo dia (AUD-004)', () => {
+    function crearFlujoEnMemoria() {
+      const precios: PrecioInsumoEntity[] = [];
+      let secuencia = 0;
+      const gastos = {
+        findByCampana: jest.fn(),
+        findById: jest.fn(),
+        create: jest.fn((data: Partial<GastoEntity>) =>
+          Promise.resolve(unGasto({ id: 'g_mismo_dia', ...data })),
+        ),
+        update: jest.fn(),
+        anular: jest.fn(),
+      };
+      const insumosRepo = {
+        findAll: jest.fn(),
+        findById: jest.fn().mockResolvedValue(unInsumo()),
+        findByNombre: jest.fn().mockResolvedValue(null),
+        create: jest.fn((data: {
+          nombre: string;
+          tipo: TipoInsumo;
+          unidad: string;
+          precioInicial: number;
+          vigenteDesde: Date;
+        }) => {
+          secuencia += 1;
+          precios.push(
+            new PrecioInsumoEntity(
+              `p_${secuencia}`,
+              'ins_1',
+              data.precioInicial,
+              data.vigenteDesde,
+              new Date(Date.now() + secuencia),
+            ),
+          );
+          return Promise.resolve(unInsumo(data.nombre));
+        }),
+        update: jest.fn(),
+        findPrecios: jest.fn(),
+        agregarPrecio: jest.fn(
+          (insumoId: string, precio: number, vigenteDesde: Date) => {
+            secuencia += 1;
+            const nuevo = new PrecioInsumoEntity(
+              `p_${secuencia}`,
+              insumoId,
+              precio,
+              vigenteDesde,
+              new Date(Date.now() + secuencia),
+            );
+            precios.push(nuevo);
+            return Promise.resolve(nuevo);
+          },
+        ),
+        findPrecioVigente: jest.fn((insumoId: string, fecha: Date) => {
+          const limite = inicioDiaSiguienteUtc(fecha);
+          const encontrados = precios
+            .filter(
+              (p) => p.insumoId === insumoId && p.vigenteDesde < limite,
+            )
+            .sort(
+              (a, b) =>
+                b.vigenteDesde.getTime() - a.vigenteDesde.getTime() ||
+                b.createdAt.getTime() - a.createdAt.getTime(),
+            );
+          return Promise.resolve(encontrados[0] ?? null);
+        }),
+      };
+      const campanas = { findById: jest.fn().mockResolvedValue(CAMPANA) };
+
+      return {
+        insumosService: new InsumosService(
+          insumosRepo as unknown as InsumoRepository,
+        ),
+        gastosService: new GastosService(
+          gastos as unknown as GastoRepository,
+          insumosRepo as unknown as InsumoRepository,
+          campanas as unknown as CampanaRepository,
+        ),
+      };
+    }
+
+    it('crear insumo sin vigenteDesde aplica a un gasto registrado con fecha de hoy', async () => {
+      const { insumosService, gastosService } = crearFlujoEnMemoria();
+
+      await insumosService.create({
+        nombre: 'Urea',
+        tipo: TipoInsumo.FERTILIZANTE,
+        unidad: 'kg',
+        precioInicial: 12.5,
+      });
+
+      const gasto = await gastosService.crear(
+        dtoManual({
+          categoria: CategoriaGasto.INSUMOS,
+          insumoId: 'ins_1',
+          cantidad: 4,
+          monto: undefined,
+          fecha: hoyLaPaz(),
+        }),
+        'user_1',
+      );
+
+      expect(gasto.precioUnitario).toBe(12.5);
+      expect(gasto.monto).toBe(50);
+    });
+
+    it('un precio con vigenteDesde = manana no aplica a un gasto de hoy', async () => {
+      const { insumosService, gastosService } = crearFlujoEnMemoria();
+      const manana = inicioDiaSiguienteUtc(inicioHoyLaPazUtc())
+        .toISOString()
+        .slice(0, 10);
+
+      await insumosService.create({
+        nombre: 'Urea',
+        tipo: TipoInsumo.FERTILIZANTE,
+        unidad: 'kg',
+        precioInicial: 15,
+        vigenteDesde: manana,
+      });
+
+      await expect(
+        gastosService.crear(
+          dtoManual({
+            categoria: CategoriaGasto.INSUMOS,
+            insumoId: 'ins_1',
+            cantidad: 2,
+            monto: undefined,
+            fecha: hoyLaPaz(),
+          }),
+          'user_1',
+        ),
+      ).rejects.toThrow('precio vigente');
+    });
+
+    it('con dos precios en el mismo dia gana el ultimo agregado', async () => {
+      const { insumosService, gastosService } = crearFlujoEnMemoria();
+      const hoy = hoyLaPaz();
+
+      await insumosService.create({
+        nombre: 'Urea',
+        tipo: TipoInsumo.FERTILIZANTE,
+        unidad: 'kg',
+        precioInicial: 10,
+      });
+      await insumosService.agregarPrecio('ins_1', { precio: 14 });
+
+      const gasto = await gastosService.crear(
+        dtoManual({
+          categoria: CategoriaGasto.INSUMOS,
+          insumoId: 'ins_1',
+          cantidad: 3,
+          monto: undefined,
+          fecha: hoy,
+        }),
+        'user_1',
+      );
+
+      expect(gasto.precioUnitario).toBe(14);
+      expect(gasto.monto).toBe(42);
+    });
+
+    it('en franja 20:00-23:59 hora Bolivia (cuando UTC ya es manana), precio sin vigenteDesde aplica a hoy en La Paz y no a manana si otro precio es de manana', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-10T02:00:00.000Z')); // 22:00 La Paz del 2026-12-09
+      try {
+        const { insumosService, gastosService } = crearFlujoEnMemoria();
+
+        await insumosService.create({
+          nombre: 'Urea',
+          tipo: TipoInsumo.FERTILIZANTE,
+          unidad: 'kg',
+          precioInicial: 11,
+        });
+        await insumosService.agregarPrecio('ins_1', {
+          precio: 99,
+          vigenteDesde: '2026-12-10',
+        });
+
+        const gastoHoyLaPaz = await gastosService.crear(
+          dtoManual({
+            categoria: CategoriaGasto.INSUMOS,
+            insumoId: 'ins_1',
+            cantidad: 2,
+            monto: undefined,
+            fecha: '2026-12-09',
+          }),
+          'user_1',
+        );
+
+        expect(gastoHoyLaPaz.precioUnitario).toBe(11);
+        expect(gastoHoyLaPaz.monto).toBe(22);
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 });

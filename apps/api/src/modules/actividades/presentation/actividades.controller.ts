@@ -16,6 +16,7 @@ import { RolesGuard } from '../../auth/presentation/guards/roles.guard';
 import type { UsuarioAutenticado } from '../../auth/infrastructure/strategies/jwt.strategy';
 import { ActividadResponseDto } from '../application/dto/actividad-response.dto';
 import { CreateActividadDto } from '../application/dto/create-actividad.dto';
+import { ListarActividadesQueryDto } from '../application/dto/listar-actividades-query.dto';
 import { ActividadesService } from '../application/actividades.service';
 
 @ApiTags('actividades')
@@ -28,9 +29,9 @@ export class ActividadesController {
 
   @Get()
   findAllPorCampana(
-    @Query('campanaId') campanaId: string,
+    @Query() query: ListarActividadesQueryDto,
   ): Promise<ActividadResponseDto[]> {
-    return this.actividadesService.findAllPorCampana(campanaId);
+    return this.actividadesService.findAllPorCampana(query.campanaId);
   }
 
   @Get(':id')
