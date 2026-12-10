@@ -3,6 +3,10 @@ import type {
   Insumo as InsumoModel,
   PrecioInsumo as PrecioInsumoModel,
 } from '../../../generated/prisma/client';
+import {
+  inicioDiaSiguienteUtc,
+  inicioHoyLaPazUtc,
+} from '../../../shared/fechas';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { InsumoEntity } from '../domain/entities/insumo.entity';
 import { PrecioInsumoEntity } from '../domain/entities/precio-insumo.entity';
@@ -92,7 +96,10 @@ export class InsumoPrismaRepository implements InsumoRepository {
     fecha: Date,
   ): Promise<PrecioInsumoEntity | null> {
     const precio = await this.prisma.precioInsumo.findFirst({
-      where: { insumoId, vigenteDesde: { lte: fecha } },
+      where: {
+        insumoId,
+        vigenteDesde: { lt: inicioDiaSiguienteUtc(fecha) },
+      },
       orderBy: ORDEN_PRECIOS_RECIENTES,
     });
     return precio ? this.toPrecioEntity(precio) : null;
@@ -109,11 +116,13 @@ export class InsumoPrismaRepository implements InsumoRepository {
     return this.toPrecioEntity(creado);
   }
 
-  // El precio vigente es el ultimo cuya vigencia ya comenzo (no los futuros).
+  // El precio vigente es el ultimo cuya vigencia ya comenzo hoy en La Paz (no los futuros).
   private incluirPrecioVigente() {
     return {
       precios: {
-        where: { vigenteDesde: { lte: new Date() } },
+        where: {
+          vigenteDesde: { lt: inicioDiaSiguienteUtc(inicioHoyLaPazUtc()) },
+        },
         orderBy: ORDEN_PRECIOS_RECIENTES,
         take: 1,
       },
