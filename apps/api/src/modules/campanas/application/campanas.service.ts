@@ -3,6 +3,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -24,12 +25,15 @@ import {
   encontrarCampanaSolapada,
   errorRangoFechasCampana,
 } from '../domain/rules/validar-fechas-campana';
+import { errorTransicionEstadoCampana } from '../domain/rules/validar-transicion-estado-campana';
 import { CampanaResponseDto } from './dto/campana-response.dto';
 import { CreateCampanaDto } from './dto/create-campana.dto';
 import { UpdateCampanaDto } from './dto/update-campana.dto';
 
 @Injectable()
 export class CampanasService {
+  private readonly logger = new Logger(CampanasService.name);
+
   constructor(
     @Inject(CAMPANA_REPOSITORY)
     private readonly campanaRepository: CampanaRepository,
@@ -59,6 +63,11 @@ export class CampanasService {
     const parcela = await this.parcelaRepository.findById(dto.parcelaId);
     if (!parcela) {
       throw new NotFoundException('Parcela no encontrada');
+    }
+    if (parcela.activa === false) {
+      throw new ConflictException(
+        'No se puede crear una campaña en una parcela desactivada',
+      );
     }
     const cultivo = await this.cultivoRepository.findById(dto.cultivoId);
     if (!cultivo) {
@@ -98,6 +107,19 @@ export class CampanasService {
       throw new NotFoundException('Campana no encontrada');
     }
 
+    if (dto.estado !== undefined && dto.estado !== actual.estado) {
+      const errorEstado = errorTransicionEstadoCampana(
+        actual.estado,
+        dto.estado,
+      );
+      if (errorEstado) {
+        throw new ConflictException(errorEstado);
+      }
+    }
+    if ((dto.fechaFin as unknown) === null) {
+      throw new BadRequestException('fechaFin no puede ser nula');
+    }
+
     const fechaInicio = dto.fechaInicio
       ? new Date(dto.fechaInicio)
       : actual.fechaInicio;
@@ -131,7 +153,12 @@ export class CampanasService {
     ) {
       await this.entrenamientoService
         .entrenarAlCerrarCampana(actual.cultivoId)
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          const detalle = error instanceof Error ? error.message : String(error);
+          this.logger.warn(
+            `No se pudo reentrenar el modelo al cerrar la campaña ${id}: ${detalle}`,
+          );
+        });
     }
     return CampanaResponseDto.fromEntity(campana);
   }
@@ -141,12 +168,30 @@ export class CampanasService {
     if (!campana) {
       throw new NotFoundException('Campana no encontrada');
     }
-    const totalActividades = await this.campanaRepository.countActividades(
-      id,
-    );
-    if (totalActividades > 0) {
+    if (campana.estado !== EstadoCampana.PLANIFICADA) {
       throw new ConflictException(
-        'No se puede eliminar una campana que ya tiene actividades registradas',
+        'Solo se pueden eliminar campañas en estado PLANIFICADA',
+      );
+    }
+    const deps = await this.campanaRepository.contarDependencias(id);
+    if (deps.actividades > 0) {
+      throw new ConflictException(
+        'No se puede eliminar la campaña porque tiene actividades registradas',
+      );
+    }
+    if (deps.gastos > 0) {
+      throw new ConflictException(
+        'No se puede eliminar la campaña porque tiene gastos registrados',
+      );
+    }
+    if (deps.presupuestos > 0) {
+      throw new ConflictException(
+        'No se puede eliminar la campaña porque tiene un presupuesto registrado',
+      );
+    }
+    if (deps.registrosCosecha > 0) {
+      throw new ConflictException(
+        'No se puede eliminar la campaña porque tiene un registro de cosecha asociado',
       );
     }
     await this.campanaRepository.delete(id);

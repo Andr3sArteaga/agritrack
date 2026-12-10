@@ -41,6 +41,7 @@ jest.mock('@nestjs/common', () => {
     },
     Logger: jest.fn().mockImplementation(() => ({
       error: jest.fn(),
+      warn: jest.fn(),
     })),
   };
 });
@@ -104,6 +105,7 @@ describe('PrismaExceptionFilter + repositorios contra PostgreSQL real (agritrack
   let prisma: PrismaClient;
   let filter: PrismaExceptionFilter;
   let campanasService: CampanasService;
+  let campanaRepo: CampanaPrismaRepository;
   let parcelaRepo: ParcelaPrismaRepository;
   let contactoRepo: ContactoPrismaRepository;
 
@@ -113,7 +115,7 @@ describe('PrismaExceptionFilter + repositorios contra PostgreSQL real (agritrack
     });
     const prismaService = prisma as unknown as PrismaService;
     filter = new PrismaExceptionFilter();
-    const campanaRepo = new CampanaPrismaRepository(prismaService);
+    campanaRepo = new CampanaPrismaRepository(prismaService);
     parcelaRepo = new ParcelaPrismaRepository(prismaService);
     const cultivoRepo = new CultivoPrismaRepository(prismaService);
     contactoRepo = new ContactoPrismaRepository(prismaService);
@@ -149,7 +151,7 @@ describe('PrismaExceptionFilter + repositorios contra PostgreSQL real (agritrack
 
     let errorCapturado: unknown;
     try {
-      await campanasService.delete(campana.id);
+      await campanaRepo.delete(campana.id);
     } catch (error) {
       errorCapturado = error;
     }
