@@ -1,5 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { Contacto as ContactoModel } from '../../../generated/prisma/client';
+import {
+  Prisma,
+  type Contacto as ContactoModel,
+} from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { ContactoEntity } from '../domain/entities/contacto.entity';
 import {
@@ -57,8 +60,14 @@ export class ContactoPrismaRepository implements ContactoRepository {
         data,
       });
       return this.toEntity(contacto);
-    } catch {
-      throw new NotFoundException('Contacto no encontrado');
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throw new NotFoundException('Contacto no encontrado');
+      }
+      throw error;
     }
   }
 

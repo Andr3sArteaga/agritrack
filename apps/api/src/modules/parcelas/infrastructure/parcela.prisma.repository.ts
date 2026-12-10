@@ -54,8 +54,11 @@ export class ParcelaPrismaRepository implements ParcelaRepository {
         data: { ...data, poligono: this.aJsonInput(data.poligono) },
       });
       return this.toEntity(parcela);
-    } catch {
-      throw new NotFoundException('Parcela no encontrada');
+    } catch (error) {
+      if (this.esNoEncontrado(error)) {
+        throw new NotFoundException('Parcela no encontrada');
+      }
+      throw error;
     }
   }
 
@@ -120,17 +123,30 @@ export class ParcelaPrismaRepository implements ParcelaRepository {
             : {}),
         },
       });
-    } catch {
-      throw new NotFoundException('Foto no encontrada');
+    } catch (error) {
+      if (this.esNoEncontrado(error)) {
+        throw new NotFoundException('Foto no encontrada');
+      }
+      throw error;
     }
   }
 
   async eliminarFoto(fotoId: string): Promise<void> {
     try {
       await this.prisma.fotoParcela.delete({ where: { id: fotoId } });
-    } catch {
-      throw new NotFoundException('Foto no encontrada');
+    } catch (error) {
+      if (this.esNoEncontrado(error)) {
+        throw new NotFoundException('Foto no encontrada');
+      }
+      throw error;
     }
+  }
+
+  private esNoEncontrado(error: unknown): boolean {
+    return (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2025'
+    );
   }
 
   // undefined = no tocar el campo; null = borrar el poligono (SQL NULL);

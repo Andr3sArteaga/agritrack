@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, urlencoded, type Request, type Response } from 'express';
 import { AppModule } from './app.module';
+import { PrismaExceptionFilter } from './shared/filters/prisma-exception.filter';
 
 let appPromise: Promise<INestApplication> | null = null;
 
@@ -41,6 +42,7 @@ export async function crearApp(): Promise<INestApplication> {
       forbidNonWhitelisted: true,
     }),
   );
+  app.useGlobalFilters(new PrismaExceptionFilter());
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('AgriTrack API')
