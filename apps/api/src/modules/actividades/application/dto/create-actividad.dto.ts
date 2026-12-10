@@ -1,8 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsPositive,
@@ -10,6 +12,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { TipoActividad } from '../../../../generated/prisma/enums';
+import { recortarTexto } from '../../../../shared/validacion/transformaciones';
 
 export class CreateActividadDto {
   @ApiProperty()
@@ -58,7 +61,10 @@ export class CreateActividadDto {
     example: 3.2,
     description: 'Obligatorio cuando tipo = COSECHA',
   })
-  @ValidateIf((dto: CreateActividadDto) => dto.tipo === TipoActividad.COSECHA)
+  @ValidateIf(
+    (dto: CreateActividadDto) =>
+      dto.tipo === TipoActividad.COSECHA || dto.rendimientoTnHa !== undefined,
+  )
   @IsNumber()
   @IsPositive()
   rendimientoTnHa?: number;
@@ -66,14 +72,21 @@ export class CreateActividadDto {
   @ApiPropertyOptional({
     description: 'Id de la actividad que esta corrigiendo, si aplica',
   })
-  @IsOptional()
+  @ValidateIf((_, valor) => valor !== undefined)
+  @Transform(recortarTexto)
   @IsString()
+  @IsNotEmpty()
   correccionDeId?: string;
 
   @ApiPropertyOptional({
     description: 'Obligatorio cuando correccionDeId esta presente',
   })
-  @ValidateIf((dto: CreateActividadDto) => !!dto.correccionDeId)
+  @Transform(recortarTexto)
+  @ValidateIf(
+    (dto: CreateActividadDto) =>
+      Boolean(dto.correccionDeId) || dto.motivoCorreccion !== undefined,
+  )
   @IsString()
+  @IsNotEmpty()
   motivoCorreccion?: string;
 }

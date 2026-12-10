@@ -1,16 +1,18 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
-  IsDateString,
   IsEnum,
+  IsISO8601,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
 import { TipoActividad } from '../../../../generated/prisma/enums';
+import { recortarTexto } from '../../../../shared/validacion/transformaciones';
 import type {
   EfectoImpacto,
   EscenarioSiembraImpacto,
@@ -44,8 +46,15 @@ export class ImpactoQueryDto {
 
   @ApiPropertyOptional({ example: '2026-11-10' })
   @IsOptional()
+  @Transform(recortarTexto)
   @ValidateIf((_, valor) => valor !== '')
-  @IsDateString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'fechaSiembra debe tener formato AAAA-MM-DD',
+  })
+  @IsISO8601(
+    { strict: true },
+    { message: 'fechaSiembra debe ser una fecha que exista' },
+  )
   fechaSiembra?: string;
 
   @ApiPropertyOptional({ example: '6410' })

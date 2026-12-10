@@ -1,6 +1,8 @@
 import {
   existeNombreParcelaDuplicado,
+  MAX_VERTICES_POLIGONO,
   normalizarNombreParcela,
+  validarCoordenadasPoligono,
 } from './validar-parcela';
 
 describe('validar-parcela', () => {
@@ -31,5 +33,47 @@ describe('validar-parcela', () => {
     expect(
       existeNombreParcelaDuplicado('Parcela Inactiva', parcelas),
     ).toBe(false);
+  });
+
+  describe('validarCoordenadasPoligono (AUD-030)', () => {
+    function anilloCircular(vertices: number) {
+      const puntos: [number, number][] = [];
+      for (let i = 0; i < vertices; i += 1) {
+        const angulo = (2 * Math.PI * i) / vertices;
+        puntos.push([
+          -62.58 + 0.005 * Math.cos(angulo),
+          -17.74 + 0.005 * Math.sin(angulo),
+        ]);
+      }
+      puntos.push(puntos[0]);
+      return puntos;
+    }
+
+    it('acepta polígono rectangular del seed y hasta 1000 vértices', () => {
+      const seedRectangulo = [
+        [-62.582, -17.742],
+        [-62.578, -17.742],
+        [-62.578, -17.738],
+        [-62.582, -17.738],
+        [-62.582, -17.742],
+      ];
+      expect(validarCoordenadasPoligono(seedRectangulo)).toBeNull();
+      expect(
+        validarCoordenadasPoligono(anilloCircular(MAX_VERTICES_POLIGONO)),
+      ).toBeNull();
+    });
+
+    it.each([
+      ['vertices null', [null, null, null, null]],
+      ['vertices string', [['a', 'b'], ['c', 'd'], ['e', 'f'], ['a', 'b']]],
+      ['coordenada NaN', [[-62.58, Number.NaN], [-62.57, -17.74], [-62.57, -17.73], [-62.58, Number.NaN]]],
+      ['coordenada Infinity', [[-62.58, Number.POSITIVE_INFINITY], [-62.57, -17.74], [-62.57, -17.73], [-62.58, Number.POSITIVE_INFINITY]]],
+      ['lng fuera de rango (200)', [[200, -17.74], [-62.57, -17.74], [-62.57, -17.73], [200, -17.74]]],
+      ['lat fuera de rango (95)', [[-62.58, 95], [-62.57, -17.74], [-62.57, -17.73], [-62.58, 95]]],
+      ['mas de 1000 vertices (1001)', anilloCircular(MAX_VERTICES_POLIGONO + 1)],
+      ['5000 vertices (DoS)', anilloCircular(5000)],
+    ])('rechaza: %s', (_caso, anillo) => {
+      expect(validarCoordenadasPoligono(anillo)).not.toBeNull();
+    });
   });
 });

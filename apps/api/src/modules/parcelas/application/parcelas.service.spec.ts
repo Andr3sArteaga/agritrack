@@ -97,4 +97,92 @@ describe('ParcelasService (validaciones)', () => {
     ).rejects.toThrow('parcela inactiva');
     expect(repo.update).not.toHaveBeenCalled();
   });
+
+  describe('validacion de poligono en ParcelasService (AUD-030)', () => {
+    it('acepta poligono valido del seed y calcula hectareas', async () => {
+      const { servicio, repo } = crearServicio({ parcelas: [] });
+      const creada = await servicio.create({
+        nombre: 'Lote Seed',
+        hectareas: 1,
+        ubicacionTexto: 'Pailon Sur',
+        poligono: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-62.582, -17.742],
+              [-62.578, -17.742],
+              [-62.578, -17.738],
+              [-62.582, -17.738],
+              [-62.582, -17.742],
+            ],
+          ],
+        },
+      });
+      expect(creada.hectareas).toBeGreaterThan(0);
+      expect(repo.create).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['coordenadas null', [[null, null, null, null]]],
+      [
+        'vertices string',
+        [
+          [
+            ['a', 'b'],
+            ['c', 'd'],
+            ['e', 'f'],
+            ['a', 'b'],
+          ],
+        ],
+      ],
+      [
+        'lng = 200',
+        [
+          [
+            [200, -17.74],
+            [-62.57, -17.74],
+            [-62.57, -17.73],
+            [200, -17.74],
+          ],
+        ],
+      ],
+      [
+        'lat = 95',
+        [
+          [
+            [-62.58, 95],
+            [-62.57, -17.74],
+            [-62.57, -17.73],
+            [-62.58, 95],
+          ],
+        ],
+      ],
+      [
+        '5000 vertices',
+        [
+          [
+            ...Array.from({ length: 5000 }, (_, i) => {
+              const a = (2 * Math.PI * i) / 5000;
+              return [-62.58 + 0.005 * Math.cos(a), -17.74 + 0.005 * Math.sin(a)];
+            }),
+            [-62.58 + 0.005, -17.74],
+          ],
+        ],
+      ],
+    ])('rechaza con BadRequestException (%s)', async (_caso, coordinates) => {
+      const { servicio, repo } = crearServicio({ parcelas: [] });
+      await expect(
+        servicio.create({
+          nombre: 'Lote Malo',
+          hectareas: 10,
+          ubicacionTexto: 'Pailon Sur',
+          poligono: {
+            type: 'Polygon',
+            coordinates: coordinates as unknown as number[][][],
+          },
+        }),
+      ).rejects.toThrow();
+      expect(repo.create).not.toHaveBeenCalled();
+    });
+  });
 });

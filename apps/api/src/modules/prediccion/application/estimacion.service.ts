@@ -39,8 +39,22 @@ import type { EstimacionResponseDto } from './dto/estimacion-response.dto';
 import type { ImpactoQueryDto } from './dto/impacto-prediccion.dto';
 import type { GuardarRegistroCosechaDto } from './dto/registro-cosecha.dto';
 
-const aDia = (texto: string): Date =>
-  new Date(`${texto.slice(0, 10)}T00:00:00.000Z`);
+const FORMATO_FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+function aDia(texto: string): Date {
+  const recorte = texto.trim().slice(0, 10);
+  if (!FORMATO_FECHA_ISO.test(recorte)) {
+    throw new BadRequestException('La fecha no es válida.');
+  }
+  const fecha = new Date(`${recorte}T00:00:00.000Z`);
+  if (
+    Number.isNaN(fecha.getTime()) ||
+    fecha.toISOString().slice(0, 10) !== recorte
+  ) {
+    throw new BadRequestException('La fecha no es válida.');
+  }
+  return fecha;
+}
 
 @Injectable()
 export class EstimacionService {
