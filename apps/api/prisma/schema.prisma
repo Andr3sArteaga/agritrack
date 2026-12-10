@@ -193,6 +193,9 @@ model Actividad {
   // Correcciones: una actividad no se edita ni borra; una correccion es un
   // nuevo registro que referencia a la actividad original. Una actividad
   // con al menos una correccion apuntandole deja de ser "vigente".
+  // El indice unico parcial "actividades_correccion_unica"
+  // (WHERE "correccionDeId" IS NOT NULL) vive en SQL (migracion
+  // actividades_indices_integridad) sin @unique aqui para conservar 1:N.
   correccionDeId   String?
   correccionDe     Actividad?  @relation("CorreccionDeActividad", fields: [correccionDeId], references: [id])
   correcciones     Actividad[] @relation("CorreccionDeActividad")
@@ -206,7 +209,8 @@ model Actividad {
   // inmediatamente anterior (cadena global); null solo en secuencia = 1.
   // La insercion corre dentro de una transaccion con
   // pg_advisory_xact_lock para evitar que dos inserciones concurrentes
-  // tomen el mismo hashAnterior.
+  // tomen el mismo hashAnterior. El indice "actividades_hash_anterior_idx"
+  // vive en la migracion actividades_indices_integridad.
   hash         String
   hashAnterior String?
 
