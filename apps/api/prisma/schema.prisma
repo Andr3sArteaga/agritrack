@@ -166,7 +166,9 @@ model Campana {
   registroCosecha RegistroCosecha?
 
   // Regla de negocio "solo una EN_CURSO por parcela" se valida en el
-  // service (CampanasService) antes de crear/actualizar el estado.
+  // service (CampanasService) y ademas esta respaldada en BD por el indice
+  // unico parcial "campanas_parcela_en_curso_unica" (WHERE "estado" = 'EN_CURSO',
+  // creado en la migracion 20260927050053_init).
   @@index([parcelaId])
   @@index([cultivoId])
   @@index([estado])
